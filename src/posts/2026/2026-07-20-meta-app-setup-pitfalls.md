@@ -5,10 +5,10 @@ tags:
   - meta-api
   - social-media
   - automation
-description: 實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組 Secret — dashboard 操作、Tester 邀請、token 生命週期的第一手踩坑記錄。
+description: 實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組憑證 — App ID 與 App Secret 的位置、Tester 邀請、token 生命週期的第一手踩坑記錄。
 ---
 
-[上一篇](/posts/2026/2026-07-13-social-platform-apis-2026/)整理了 2026 年社群平台 API 的現況
+之前在[單人開發者的生存指南](/posts/2026/2026-07-13-social-platform-apis-2026/)整理了 2026 年社群平台 API 的現況
 這篇記錄實際到 developers.facebook.com 把 App 辦下來的過程
 
 動手前我以為「一個 Meta App 搞定 FB / IG / Threads 三平台」
@@ -22,7 +22,23 @@ description: 實際到 developers.facebook.com 幫自動發文工具辦 FB / IG 
 |------|------------|------|
 | Facebook | App A ( Use case 選 Other → Business ) | App A 的 App ID / Secret |
 | Instagram | App A 加 Instagram product | **另一組** Instagram App ID / Secret |
-| Threads | **App B** ( Use case 選 Access the Threads API ) | App B 的 App ID / Secret |
+| Threads | **App B** ( Use case 選 Access the Threads API ) | App B 的 **Threads App ID / Secret** |
+
+## App ID 和 App Secret 在哪裡找
+
+> 這一節在 2026-12-25 依 Meta 官方文件整理，沒有重新登入 dashboard 逐項確認，選單可能再改版
+
+| 要找的憑證 | App Dashboard 位置 | 用在哪裡 |
+|------|------------|------|
+| Meta App ID / App Secret | App settings → Basic | Facebook |
+| Threads App ID / App Secret | App settings → Basic，找標示 **Threads** 的欄位；找不到就看 Threads use case 左側選單的 Settings | Threads OAuth |
+| Instagram App ID / App Secret | Instagram → API setup with Instagram login → 3. Set up Instagram business login → Business login settings | Instagram OAuth |
+
+最容易拿錯的是 Threads : 建好 App 之後，裡面會有**兩組** App ID / Secret
+打 Threads API 要用標示 Threads 的那組，不是一般的 Meta App ID
+
+App Secret 等同密碼，只放在 server 端，不要寫進前端或 commit 進 repo
+Meta App Secret 如果外洩，到 App settings → Basic 重設，再更新所有用到它的服務
 
 為什麼會長這樣 ? 兩個坑造成的，一個一個講
 
@@ -38,7 +54,7 @@ description: 實際到 developers.facebook.com 幫自動發文工具辦 FB / IG 
 1. My Apps → **Create App** ( 不能沿用 FB / IG 那個 )
 2. Use case 選 **Access the Threads API**
 3. 在 use case 設定裡勾權限 : `threads_basic` ( 必要 ) + `threads_content_publish`
-4. App settings → Basic 拿 App ID / App Secret
+4. App settings → Basic 拿 **Threads App ID / Threads App Secret** ( 同頁的一般 App ID 不是這組 )
 
 Threads 跟 IG 本來就是完全獨立的產品，token 、 Secret 、權限都分開
 現在連 App 都要分開，心理上就當它們是不同公司吧
@@ -51,18 +67,20 @@ IG 帳號轉成商業或創作者帳號 ( 免費、可逆 ) 就能直接授權
 設定流程 :
 
 1. App dashboard → Add Product → **Instagram** → 選 **Instagram API with Instagram Login**
-2. 到「 API setup with Instagram business login 」頁面設定
+2. 到「 API setup with Instagram login 」頁面，展開 Business login settings
 
 坑就在第 2 步的頁面裡 —
 這個 product 有**自己專屬的 Instagram App ID / App Secret**
 跟 App settings → Basic 那組**不是同一組**!!
 
 ```bash
-# .env — 同一個 App 卻有兩組憑證
+# .env — 兩個 App、三組憑證
 META_APP_ID=...        # App settings → Basic ( FB 用 )
 META_APP_SECRET=...
 IG_APP_ID=...          # Instagram product 頁面 ( IG 用 )
 IG_APP_SECRET=...
+THREADS_APP_ID=...     # App B 的 Threads 專屬欄位 ( Threads 用 )
+THREADS_APP_SECRET=...
 ```
 
 拿錯組去跑 OAuth，錯誤訊息不會告訴你「你拿錯組了」，只會讓你懷疑人生
@@ -76,7 +94,7 @@ FB 反而是三個裡面最單純的，條件只有一個 :
 1. App dashboard → Add Product → **Facebook Login for Business**
 2. 到 [Graph API Explorer](https://developers.facebook.com/tools/explorer) 產生 User token，勾三個權限 :
    `pages_manage_posts` + `pages_read_engagement` + `pages_show_list`
-3. 用它換**長效 Page token**
+3. 用 User token 換**長效 Page token**
 
 換到的 Page token 在 dev mode 、權限不變的情況下**幾乎不過期**
 辦一次就可以忘記它，三平台裡的模範生
@@ -121,6 +139,8 @@ Threads 那條「滿 24 小時才能刷」是文件裡一行小字
 ## 參考資料
 
 - [Threads Use Case — App Development with Meta](https://developers.facebook.com/docs/development/create-an-app/threads-use-case/)
+- [App Dashboard — Basic Settings](https://developers.facebook.com/docs/development/create-an-app/app-dashboard/basic-settings/)
+- [Threads API — Get Started](https://developers.facebook.com/docs/threads/get-started/)
 - [Threads API — Create an App](https://developers.facebook.com/docs/threads/get-started/create-an-app/)
 - [Threads API — Access Tokens and Permissions](https://developers.facebook.com/docs/threads/get-started/get-access-tokens-and-permissions/)
 - [Instagram Platform — Create an Instagram App](https://developers.facebook.com/docs/instagram-platform/create-an-instagram-app/)
