@@ -13,8 +13,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#155dfc">
-  <title>正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署 - FW Blog</title>
-  <meta name="description" content="從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。">
+  <title>Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證 - FW Blog</title>
+  <meta name="description" content="Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。">
   <meta name="robots" content="index, follow">
   
   
@@ -30,11 +30,11 @@
   <!-- Social sharing -->
   <meta property="og:site_name" content="FW Blog">
   <meta property="og:locale" content="zh_TW">
-  <meta property="og:title" content="正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署 - FW Blog">
-  <meta property="og:description" content="從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。">
+  <meta property="og:title" content="Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證 - FW Blog">
+  <meta property="og:description" content="Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。">
   <meta property="og:url" content="https://imfw.io/posts/2026/2026-07-21-production-rootless-docker/">
   <meta property="og:image" content="https://imfw.io/assets/images/og-default.png">
-  <meta property="og:image:alt" content="正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署 - FW Blog">
+  <meta property="og:image:alt" content="Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證 - FW Blog">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   
@@ -54,10 +54,10 @@
   
   
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署 - FW Blog">
-  <meta name="twitter:description" content="從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。">
+  <meta name="twitter:title" content="Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證 - FW Blog">
+  <meta name="twitter:description" content="Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。">
   <meta name="twitter:image" content="https://imfw.io/assets/images/og-default.png">
-  <meta name="twitter:image:alt" content="正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署 - FW Blog">
+  <meta name="twitter:image:alt" content="Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證 - FW Blog">
 
   <!-- Fonts:Huninn(粉圓體),display=swap 讓 CJK 字型載入期間先以系統字型顯示 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,8 +65,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
 
   <!-- Styles:?v= 版本參數繞過 CDN 4 小時快取（值來自 src/_data/build.mjs） -->
-  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=7e33859">
-  <link rel="stylesheet" href="/assets/css/styles.css?v=7e33859">
+  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=b6561f4">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=b6561f4">
 
   <!-- RSS Feed -->
   <link rel="alternate" type="application/atom+xml" title="FW Blog" href="https://imfw.io/feed.xml">
@@ -77,8 +77,8 @@
   {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
-    "headline": "正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署",
-    "description": "從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。",
+    "headline": "Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證",
+    "description": "Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。",
     "url": "https://imfw.io/posts/2026/2026-07-21-production-rootless-docker/",
     "mainEntityOfPage": "https://imfw.io/posts/2026/2026-07-21-production-rootless-docker/",
     "datePublished": "2026-07-21T00:00:00.000Z",
@@ -147,7 +147,7 @@
     
 <article>
   <header class="mb-8">
-    <h1 class="text-4xl font-bold mb-4">正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署</h1>
+    <h1 class="text-4xl font-bold mb-4">Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證</h1>
     <div class="flex flex-wrap gap-4 text-sm text-gray-600">
       <span>作者：<a href="https://imfw.io/about/" rel="author" class="hover:text-blue-600 transition">FW</a></span>
       <span>發布：<time datetime="2026-07-21T00:00:00.000Z">2026年07月21日</time></span>
@@ -204,7 +204,7 @@
 
   <div class="prose prose-lg max-w-none">
     <blockquote>
-<p><strong>查核資訊：</strong> 本文於 2026-07-21 查核 Docker 官方文件與 <code>skill-rootless-docker</code> 專案內容，並於 2026-08-29 再次確認 Rootless Docker 的權限模型、必要條件與 cgroup 限制。Docker 的支援版本、套件庫指令與各 Linux 發行版的安全限制可能變動，實際修改主機前請再次確認官方文件。</p>
+<p><strong>查核資訊：</strong> 本文於 2026-07-21 查核 Docker 官方文件與 <code>skill-rootless-docker</code> 專案內容，並於 2026-08-29 再次確認 Rootless Docker 的權限模型、必要條件與 cgroup 限制；2026-12-25 補充預設網路的來源 IP 與 ufw 行為。Docker 的支援版本、套件庫指令與各 Linux 發行版的安全限制可能變動，實際修改主機前請再次確認官方文件。</p>
 </blockquote>
 <p>很多 Docker 教學都會把這行指令列為安裝後的第一件事：</p>
 <pre class="language-bash"><code class="language-bash"><span class="token function">sudo</span> <span class="token function">usermod</span> <span class="token parameter variable">-aG</span> <span class="token function">docker</span> <span class="token string">"<span class="token environment constant">$USER</span>"</span></code></pre>
@@ -307,7 +307,7 @@ codex plugin <span class="token function">add</span> rootless-docker@fwcloud916<
 readiness for user deployer. Do not change the host.</code></pre>
 <p>這句 <code>Do not change the host</code> 並不是因為 skill 本身沒有安全規則，而是讓任務意圖再次變得明確：現在是盤點，不是安裝。</p>
 <h2>一條適合 Ubuntu production 的落地路線</h2>
-<p>以下不是可以直接複製到任何主機的萬用 script，而是一條變更順序。套件庫與支援版本會變動，實際安裝前仍要以 <a href="https://docs.docker.com/engine/install/ubuntu/">Docker 官方 Ubuntu 文件</a> 為準。</p>
+<p>以下不是可以直接複製到任何主機的萬用 script，而是一套變更順序。套件庫與支援版本會變動，實際安裝前仍要以 <a href="https://docs.docker.com/engine/install/ubuntu/">Docker 官方 Ubuntu 文件</a> 為準。</p>
 <h3>第一步：選定 account 與 migration 策略</h3>
 <p>先指定一個 non-root account，例如 <code>deployer</code>。如果現有帳號已符合權限隔離目標，可以直接沿用；建立新帳號、安裝 SSH key 或移除 sudo 都是獨立的 access change，不能和 Docker 安裝一起默默完成。</p>
 <p>接著明確選擇：</p>
@@ -404,6 +404,7 @@ dockerd-rootless-setuptool.sh <span class="token function">install</span></code>
 </ul>
 <p>兩者都不是 base installation 的附帶步驟。要先確認需求、顯示 persistent config 或 binary path、取得 approval，再修改 sysctl 或 capability。</p>
 <p>Firewall 也一樣。偵測到 <code>ufw</code>、<code>firewalld</code>、<code>nft</code> 或 <code>iptables</code>，不等於它正在管理這台主機，更不代表可以自動開放 80/443。應先讀取現有 policy，只新增實際需要、來源範圍最小的規則，最後從外部 client 驗證。</p>
+<p>Rootless Docker 的預設網路設定還有兩個容易誤判的地方。第一，容器看不到訪客的真實 IP。第二，主機啟用 ufw 並預設拒絕連入時，沒有放行的連接埠會被擋下。實測結果與排查步驟整理在 <a href="https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/">Rootless Docker 網路實戰</a>。</p>
 <h2>Installer 顯示成功，還不算完成</h2>
 <p>正式環境最常見的錯誤，是看到 <code>dockerd-rootless-setuptool.sh install</code> exit code 0 就宣布完成。</p>
 <p>至少要在 target user 的 login session 驗證：</p>
@@ -432,7 +433,7 @@ pgrep <span class="token parameter variable">-u</span> <span class="token string
 <p>Rootless 是更小的 host privilege，不是免費且透明的相容模式。</p>
 <h3>cgroup resource limits 可能沒有完整生效</h3>
 <p><a href="https://docs.docker.com/engine/security/rootless/tips/">Docker 官方的 Rootless tips</a>說明，rootless mode 的 <code>--cpus</code>、<code>--memory</code>、<code>--pids-limit</code> 等 cgroup flags，需要 cgroup v2 與 systemd。即使條件成立，systemd 預設也可能只將部分 controllers 委派給非 root 使用者。</p>
-<p>因此，在 <code>docker compose.yml</code> 設定 limit，不代表 kernel 一定會強制執行。需要 CPU、cpuset、I/O、memory 或 pids 控制的 workload，要檢查 <code>docker info</code>、可用 controllers 與 user service delegation。Docker 若警告某個 limit 被忽略，就不能把它列為已完成的 production guardrail。</p>
+<p>因此，在 <code>compose.yaml</code> 設定 limit，不代表 kernel 一定會強制執行。需要 CPU、cpuset、I/O、memory 或 pids 控制的 workload，要檢查 <code>docker info</code>、可用 controllers 與 user service delegation。Docker 若警告某個 limit 被忽略，就不能把它列為已完成的 production guardrail。</p>
 <h3>Bind mount 會遇到 UID/GID mapping</h3>
 <p>Container 內的 UID/GID 映射到 subordinate range 後，既有 host directory 的 ownership 可能不再符合預期。修正時應針對 workload 真正使用的窄路徑處理，不要為了讓 container 寫入，對大範圍目錄遞迴 <code>chown</code> 或開放權限。</p>
 <h3>特殊網路、device 與 orchestration 要另外評估</h3>
@@ -516,6 +517,50 @@ pgrep <span class="token parameter variable">-u</span> <span class="token string
 <section class="mt-12" aria-labelledby="related-posts-title">
   <h2 id="related-posts-title" class="text-2xl font-bold mb-6">延伸閱讀</h2>
   <div class="space-y-6">
+  
+    <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
+  <h2 class="text-2xl font-bold mb-2">
+    <a href="/posts/2026/2026-12-25-rootless-docker-networking/" class="text-gray-900 hover:text-blue-600 transition">
+      Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到
+    </a>
+  </h2>
+
+  <div class="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
+    <time datetime="2026-12-25T00:00:00.000Z">2026年12月25日</time>
+    <span>9 分鐘閱讀</span>
+  </div>
+
+  
+  <p class="text-gray-700 mb-4">在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。</p>
+  
+
+  
+  <div class="flex flex-wrap gap-2">
+    
+      
+    
+      
+      <a href="/tags/docker/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #Docker
+      </a>
+      
+    
+      
+      <a href="/tags/security/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #security
+      </a>
+      
+    
+      
+      <a href="/tags/devops/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #devops
+      </a>
+      
+    
+  </div>
+  
+</article>
+
   
     <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
   <h2 class="text-2xl font-bold mb-2">
@@ -617,50 +662,6 @@ pgrep <span class="token parameter variable">-u</span> <span class="token string
 </article>
 
   
-    <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
-  <h2 class="text-2xl font-bold mb-2">
-    <a href="/posts/2026/2026-08-28-dockerfile-layer-cache-optimization/" class="text-gray-900 hover:text-blue-600 transition">
-      Dockerfile 為什麼越改越慢？從 build context、layer 到 cache invalidation
-    </a>
-  </h2>
-
-  <div class="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
-    <time datetime="2026-08-28T00:00:00.000Z">2026年08月28日</time>
-    <span>11 分鐘閱讀</span>
-  </div>
-
-  
-  <p class="text-gray-700 mb-4">用一套可重現的 FastAPI lab 拆解 Docker build context、layer 與 cache key，重現只改一行程式卻重新安裝所有 dependencies 的情況，並示範如何找出第一個失效步驟。</p>
-  
-
-  
-  <div class="flex flex-wrap gap-2">
-    
-      
-    
-      
-      <a href="/tags/docker/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
-        #Docker
-      </a>
-      
-    
-      
-      <a href="/tags/devops/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
-        #devops
-      </a>
-      
-    
-      
-      <a href="/tags/automation/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
-        #automation
-      </a>
-      
-    
-  </div>
-  
-</article>
-
-  
   </div>
 </section>
 
@@ -711,7 +712,7 @@ pgrep <span class="token parameter variable">-u</span> <span class="token string
 </section>
 
 
-<script type="module" src="/assets/js/article-lottie.js?v=7e33859"></script>
+<script type="module" src="/assets/js/article-lottie.js?v=b6561f4"></script>
 
   </main>
 

@@ -4,12 +4,244 @@
   <subtitle>FW 的繁體中文技術部落格，分享 Web 開發、API 整合、自動化、Docker 與靜態網站的實作經驗、踩坑紀錄和可重現的技術研究。</subtitle>
   <link href="https://imfw.io/feed.xml" rel="self"/>
   <link href="https://imfw.io/"/>
-  <updated>2026-09-09T00:00:00Z</updated>
+  <updated>2026-12-25T00:00:00Z</updated>
   <id>https://imfw.io/</id>
   <author>
     <name>FW</name>
   </author>
   
+  
+  <entry>
+    <title>Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到</title>
+    <link href="https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/"/>
+    <updated>2026-12-25T00:00:00Z</updated>
+    <id>https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/</id>
+    <content type="html">&lt;blockquote&gt;
+&lt;p&gt;&lt;strong&gt;查核資訊：&lt;/strong&gt; 本文於 2026-12-25 查核 Docker 與 RootlessKit 官方文件，並在 Ubuntu 24.04（kernel 6.8）、Docker Engine 29.10.2、RootlessKit 3.4.0+dev、slirp4netns 1.2.1 的測試 VM 實測。網路驅動、預設值與錯誤訊息會隨版本改變，修改正式主機前請先核對自己的版本。&lt;/p&gt;
+&lt;/blockquote&gt;
+&lt;p&gt;容器狀態是 &lt;code&gt;Up&lt;/code&gt;，從容器內測試也正常，外面卻連不到。另一種情況是連得到，但 access log 裡每個訪客的 IP 都是 &lt;code&gt;172.17.0.1&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;遇到這兩種情況，不一定是應用程式壞掉。簡單來說，Rootless Docker 的流量會多經過一層 RootlessKit，很多一般 Docker 的網路經驗因此不能直接套用。&lt;/p&gt;
+&lt;p&gt;這篇處理四個問題：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;80/443 為什麼綁不住；&lt;/li&gt;
+&lt;li&gt;來源 IP 為什麼變成 Docker 的內部位址；&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;ports&lt;/code&gt; 明明有寫，為什麼沒有生效；&lt;/li&gt;
+&lt;li&gt;防火牆的行為為什麼和一般 Docker 不同。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;如果還沒決定要不要使用 Rootless Docker，可以先看&lt;a href=&quot;https://imfw.io/posts/2026/2026-07-21-production-rootless-docker/&quot;&gt;權限模型、安裝與驗證&lt;/a&gt;。&lt;/p&gt;
+&lt;h2&gt;流量多走了哪一層？&lt;/h2&gt;
+&lt;p&gt;一般 Docker 的 daemon 直接在主機的 network namespace 裡建立 bridge 和防火牆規則。Rootless Docker 沒有這個權限，所以 bridge 與容器都放在另一個 network namespace，再由 RootlessKit 把流量接進去。&lt;/p&gt;
+&lt;p&gt;以預設的 &lt;code&gt;builtin&lt;/code&gt; port driver 為例：&lt;/p&gt;
+&lt;pre class=&quot;language-text&quot;&gt;&lt;code class=&quot;language-text&quot;&gt;外部用戶端
+    │
+    ▼
+主機的 0.0.0.0:8080   ← rootlesskit process 在這裡 listen
+    │
+    ▼
+Rootless Docker 的 network namespace
+    │
+    ▼
+Docker bridge → 容器的 80&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;主機上可以直接看到負責 listen 的 process：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; ss &lt;span class=&quot;token parameter variable&quot;&gt;-ltnp&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&#39;sport = :8080&#39;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;在測試 VM 裡，這道指令列出的 process 是 &lt;code&gt;rootlesskit&lt;/code&gt;，不是容器裡的 web server。&lt;/p&gt;
+&lt;p&gt;&lt;code&gt;docker inspect&lt;/code&gt; 顯示的容器 IP 不能從主機直接連線，因為容器 IP 只存在於 Rootless Docker 的 network namespace。&lt;a href=&quot;https://docs.docker.com/engine/security/rootless/troubleshoot/&quot;&gt;Docker 文件&lt;/a&gt;將這個結果列為預期行為。對外服務應該使用 &lt;code&gt;ports&lt;/code&gt;，不要把主機上的 Nginx 指到容器 IP。&lt;/p&gt;
+&lt;h2&gt;80/443 綁不住：三種做法&lt;/h2&gt;
+&lt;p&gt;Linux 預設不讓一般使用者的 process 綁定特權連接埠（1024 以下）。直接執行：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt; run &lt;span class=&quot;token parameter variable&quot;&gt;-d&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-p&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;80&lt;/span&gt;:80 traefik/whoami&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;會得到類似的錯誤：&lt;/p&gt;
+&lt;pre class=&quot;language-text&quot;&gt;&lt;code class=&quot;language-text&quot;&gt;error while calling RootlessKit PortManager.AddPort():
+cannot expose privileged port 80 ...
+listen tcp4 0.0.0.0:80: bind: permission denied&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;處理方式有三種，差別在於權限開給誰。&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;做法&lt;/th&gt;
+&lt;th&gt;權限影響範圍&lt;/th&gt;
+&lt;th&gt;要注意的事&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;容器使用 8080/8443，前面由 host reverse proxy 或 load balancer 接 80/443&lt;/td&gt;
+&lt;td&gt;不必放寬 Rootless Docker 的權限&lt;/td&gt;
+&lt;td&gt;多維護一層 proxy&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;替 &lt;code&gt;rootlesskit&lt;/code&gt; 加上 &lt;code&gt;CAP_NET_BIND_SERVICE&lt;/code&gt;&lt;/td&gt;
+&lt;td&gt;只有這個執行檔&lt;/td&gt;
+&lt;td&gt;必須重啟 daemon；套件更新後要重新檢查&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;調低 &lt;code&gt;ip_unprivileged_port_start&lt;/code&gt;&lt;/td&gt;
+&lt;td&gt;主機上的所有一般使用者 process&lt;/td&gt;
+&lt;td&gt;設定簡單，但放寬範圍最大&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;前面已經有 reverse proxy 時，我會選第一種。需要讓 Rootless Docker 裡的 Traefik 或 Nginx 直接綁定 80/443 時，再評估後兩種。&lt;/p&gt;
+&lt;h3&gt;只替 rootlesskit 開權限&lt;/h3&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; setcap &lt;span class=&quot;token assign-left variable&quot;&gt;cap_net_bind_service&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt;ep &lt;span class=&quot;token string&quot;&gt;&quot;&lt;span class=&quot;token variable&quot;&gt;&lt;span class=&quot;token variable&quot;&gt;$(&lt;/span&gt;&lt;span class=&quot;token builtin class-name&quot;&gt;command&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-v&lt;/span&gt; rootlesskit&lt;span class=&quot;token variable&quot;&gt;)&lt;/span&gt;&lt;/span&gt;&quot;&lt;/span&gt;
+systemctl &lt;span class=&quot;token parameter variable&quot;&gt;--user&lt;/span&gt; restart &lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;第二行不能省略。實測時，只執行 &lt;code&gt;setcap&lt;/code&gt; 而沒有重啟 daemon，綁定 80 仍然失敗；重啟後才成功。重啟 daemon 可能中斷容器，請安排在維護時段執行。&lt;/p&gt;
+&lt;h3&gt;調整整台主機的起始連接埠&lt;/h3&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token builtin class-name&quot;&gt;echo&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&#39;net.ipv4.ip_unprivileged_port_start=80&#39;&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;&#92;&lt;/span&gt;
+  &lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;tee&lt;/span&gt; /etc/sysctl.d/90-rootless-ports.conf
+&lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;sysctl&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;--system&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;官方文件的範例將數值設為 &lt;code&gt;0&lt;/code&gt;，代表所有低號連接埠都開放。只需要 80/443 時，設成 &lt;code&gt;80&lt;/code&gt; 就夠了，22 等更低的連接埠仍然受限。不過，80 到 1023 之間的連接埠也會一併開放，不是只開放 80 與 443。&lt;/p&gt;
+&lt;p&gt;這個設定在實測中不需要重啟 Docker daemon。&lt;/p&gt;
+&lt;h2&gt;來源 IP 不見：先關掉 userland-proxy&lt;/h2&gt;
+&lt;p&gt;我在測試 VM 裡用獨立的 network namespace 模擬外部用戶端，IP 設為 &lt;code&gt;10.99.0.2&lt;/code&gt;，再向 &lt;code&gt;traefik/whoami&lt;/code&gt; 發出請求。&lt;code&gt;traefik/whoami&lt;/code&gt; 是小型 web server，會直接印出 TCP 連線的來源位址，不受 &lt;code&gt;X-Forwarded-For&lt;/code&gt; 影響。&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;設定&lt;/th&gt;
+&lt;th&gt;容器看到的來源 IP&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;預設：&lt;code&gt;slirp4netns&lt;/code&gt; + &lt;code&gt;builtin&lt;/code&gt;&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;172.17.0.1&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;code&gt;builtin&lt;/code&gt;，關閉 &lt;code&gt;userland-proxy&lt;/code&gt;&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;10.99.0.2&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;code&gt;slirp4netns&lt;/code&gt; + &lt;code&gt;slirp4netns&lt;/code&gt; port driver&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;10.99.0.2&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;code&gt;pasta&lt;/code&gt; + &lt;code&gt;implicit&lt;/code&gt;&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;10.99.0.2&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;預設設定會讓所有訪客看起來都是同一個內部 IP。如果應用程式依照來源 IP 限流，一位訪客用完額度，其他人也會一起被擋。IP 白名單與稽核紀錄同樣會失去意義。&lt;/p&gt;
+&lt;h3&gt;建議先試的做法&lt;/h3&gt;
+&lt;p&gt;RootlessKit 3.0 以後，預設的 &lt;code&gt;builtin&lt;/code&gt; driver 已經可以保留 TCP 來源 IP，但 Docker 的 &lt;code&gt;userland-proxy&lt;/code&gt; 必須關閉。UDP 不在支援範圍內。&lt;/p&gt;
+&lt;p&gt;設定順序很重要：&lt;strong&gt;先載入 &lt;code&gt;br_netfilter&lt;/code&gt;，再關閉 &lt;code&gt;userland-proxy&lt;/code&gt;。&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token comment&quot;&gt;# 1. 立即載入，並設定開機自動載入&lt;/span&gt;
+&lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; modprobe br_netfilter
+&lt;span class=&quot;token builtin class-name&quot;&gt;echo&lt;/span&gt; br_netfilter &lt;span class=&quot;token operator&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;tee&lt;/span&gt; /etc/modules-load.d/docker.conf
+
+&lt;span class=&quot;token comment&quot;&gt;# 2. 確認已載入&lt;/span&gt;
+lsmod &lt;span class=&quot;token operator&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;grep&lt;/span&gt; br_netfilter&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;接著在 &lt;code&gt;~/.config/docker/daemon.json&lt;/code&gt; 加入以下設定。檔案已有其他內容時，請合併設定，不要整份覆蓋：&lt;/p&gt;
+&lt;pre class=&quot;language-json&quot;&gt;&lt;code class=&quot;language-json&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;
+  &lt;span class=&quot;token property&quot;&gt;&quot;userland-proxy&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token boolean&quot;&gt;false&lt;/span&gt;
+&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;最後重啟：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;systemctl &lt;span class=&quot;token parameter variable&quot;&gt;--user&lt;/span&gt; restart &lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;官方文件寫的是「可能需要」載入 &lt;code&gt;br_netfilter&lt;/code&gt;。在這次的 Ubuntu 24.04 環境裡，沒有載入模組的後果不是來源 IP 錯誤，而是整個 Docker daemon 無法啟動：&lt;/p&gt;
+&lt;pre class=&quot;language-text&quot;&gt;&lt;code class=&quot;language-text&quot;&gt;cannot restrict inter-container communication or run without the userland proxy:
+stat /proc/sys/net/bridge/bridge-nf-call-iptables: no such file or directory&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;載入模組後，daemon 恢復正常；Compose 自訂網路裡的容器也能看到真實來源 IP。&lt;/p&gt;
+&lt;p&gt;如果連續重啟失敗，還要留意 systemd 的啟動次數限制。這次安裝產生的 user service 限制 60 秒內最多啟動 3 次，超過後即使設定已經修好，也會繼續拒絕啟動。先清除失敗狀態：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;systemctl &lt;span class=&quot;token parameter variable&quot;&gt;--user&lt;/span&gt; reset-failed &lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt;
+systemctl &lt;span class=&quot;token parameter variable&quot;&gt;--user&lt;/span&gt; start &lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;h3&gt;什麼時候才換 driver？&lt;/h3&gt;
+&lt;p&gt;RootlessKit 版本低於 3.0 時，可以改用 &lt;code&gt;slirp4netns&lt;/code&gt; port driver 或 &lt;code&gt;pasta&lt;/code&gt;。前者的連接埠轉送速度較慢；後者在 Docker 文件中仍標示為實驗性功能。&lt;/p&gt;
+&lt;p&gt;&lt;code&gt;pasta&lt;/code&gt; 搭配 &lt;code&gt;implicit&lt;/code&gt; 時，RootlessKit 會自動轉送 namespace 裡正在 listen 的連接埠，可能把沒打算公開的連接埠也接到主機。轉送也不一定立即生效：實測中，容器啟動後最久等了約 1 秒才能連線，太早檢查會誤判為失敗。&lt;/p&gt;
+&lt;h3&gt;前面有 CDN 或 reverse proxy 時&lt;/h3&gt;
+&lt;p&gt;保留 TCP 來源 IP，只能看到「直接連進來的那一端」。流量先經過 CDN 時，容器看到的會是 CDN 節點，不是訪客。&lt;/p&gt;
+&lt;p&gt;此時要由 Traefik、Nginx 或應用程式讀取 &lt;code&gt;X-Forwarded-For&lt;/code&gt; 等 header，而且只能信任已知 proxy 送來的值。保留 TCP 來源 IP 仍然有用，因為 proxy 要先看得到直接連線者，才能判斷 header 可不可信。&lt;/p&gt;
+&lt;h2&gt;&lt;code&gt;ports&lt;/code&gt; 沒有生效：檢查 &lt;code&gt;internal&lt;/code&gt; 網路&lt;/h2&gt;
+&lt;p&gt;我自己的部署也踩過這個坑。資料庫原本只接一個 &lt;code&gt;internal: true&lt;/code&gt; 的網路，後來我替資料庫加上 &lt;code&gt;ports&lt;/code&gt;，想透過 SSH tunnel 連線，結果必須移除 &lt;code&gt;internal&lt;/code&gt;，&lt;code&gt;ports&lt;/code&gt; 才會生效。&lt;/p&gt;
+&lt;p&gt;用最小的 Compose 設定就能重現：&lt;/p&gt;
+&lt;pre class=&quot;language-yaml&quot;&gt;&lt;code class=&quot;language-yaml&quot;&gt;&lt;span class=&quot;token key atrule&quot;&gt;services&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+  &lt;span class=&quot;token key atrule&quot;&gt;web&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    &lt;span class=&quot;token key atrule&quot;&gt;image&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; traefik/whoami
+    &lt;span class=&quot;token key atrule&quot;&gt;ports&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;8081:80&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+    &lt;span class=&quot;token key atrule&quot;&gt;networks&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;backend&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+
+&lt;span class=&quot;token key atrule&quot;&gt;networks&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+  &lt;span class=&quot;token key atrule&quot;&gt;backend&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    &lt;span class=&quot;token key atrule&quot;&gt;internal&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token boolean important&quot;&gt;true&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;&lt;code&gt;docker compose up -d&lt;/code&gt; 不會報錯，容器也正常執行，主機的 8081 卻沒有任何 process 在 listen。查詢實際生效的連接埠：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt; inspect &lt;span class=&quot;token operator&quot;&gt;&amp;lt;&lt;/span&gt;container&lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;--format&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&#39;{{json .NetworkSettings.Ports}}&#39;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;輸出是：&lt;/p&gt;
+&lt;pre class=&quot;language-json&quot;&gt;&lt;code class=&quot;language-json&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;&lt;span class=&quot;token property&quot;&gt;&quot;80/tcp&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt;&lt;span class=&quot;token null keyword&quot;&gt;null&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;&lt;code&gt;HostConfig.PortBindings&lt;/code&gt; 仍會顯示 8081，因為那裡記錄的是「要求的設定」；&lt;code&gt;NetworkSettings.Ports&lt;/code&gt; 才是「實際生效的結果」。&lt;/p&gt;
+&lt;p&gt;&lt;code&gt;internal&lt;/code&gt; 網路的限制不是 Rootless Docker 獨有。同一台 VM 改用一般 Docker，&lt;code&gt;NetworkSettings.Ports&lt;/code&gt; 的結果也是 &lt;code&gt;null&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;若容器確實需要對外，再接一個一般網路即可：&lt;/p&gt;
+&lt;pre class=&quot;language-yaml&quot;&gt;&lt;code class=&quot;language-yaml&quot;&gt;&lt;span class=&quot;token key atrule&quot;&gt;services&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+  &lt;span class=&quot;token key atrule&quot;&gt;web&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    &lt;span class=&quot;token key atrule&quot;&gt;image&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; traefik/whoami
+    &lt;span class=&quot;token key atrule&quot;&gt;ports&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;8081:80&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+    &lt;span class=&quot;token key atrule&quot;&gt;networks&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;backend&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; edge&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+
+&lt;span class=&quot;token key atrule&quot;&gt;networks&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+  &lt;span class=&quot;token key atrule&quot;&gt;backend&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    &lt;span class=&quot;token key atrule&quot;&gt;internal&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token boolean important&quot;&gt;true&lt;/span&gt;
+  &lt;span class=&quot;token key atrule&quot;&gt;edge&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;代價是容器也會因此取得對外連線能力。只給主機使用的服務，應再把 &lt;code&gt;ports&lt;/code&gt; 限制在 loopback，例如 &lt;code&gt;127.0.0.1:5432:5432&lt;/code&gt;。實測中，綁定 loopback 的連接埠可以從主機連線，外部用戶端則會被拒絕。&lt;/p&gt;
+&lt;h2&gt;防火牆：Rootless Docker 會被 ufw 擋下&lt;/h2&gt;
+&lt;p&gt;用過一般 Docker 的人，可能知道 &lt;code&gt;ports&lt;/code&gt; 會繞過 ufw。&lt;a href=&quot;https://docs.docker.com/engine/network/packet-filtering-firewalls/&quot;&gt;Docker 文件&lt;/a&gt;也明確說明兩者並不相容。&lt;/p&gt;
+&lt;p&gt;Rootless Docker 的預設模式正好相反。我把 ufw 設為預設拒絕連入，只允許 SSH，再從外部用戶端連到 8080：&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;環境&lt;/th&gt;
+&lt;th&gt;ufw 沒有允許 8080&lt;/th&gt;
+&lt;th&gt;ufw 允許 8080&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;一般 Docker&lt;/td&gt;
+&lt;td&gt;仍然連得到&lt;/td&gt;
+&lt;td&gt;未測&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Rootless Docker（預設 &lt;code&gt;builtin&lt;/code&gt;）&lt;/td&gt;
+&lt;td&gt;逾時&lt;/td&gt;
+&lt;td&gt;連得到&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;原因是一般 Docker 會在流量抵達 ufw 使用的 &lt;code&gt;INPUT&lt;/code&gt; chain 之前先轉送封包。Rootless Docker 則由 &lt;code&gt;rootlesskit&lt;/code&gt; 在主機上 listen，對 ufw 來說，和其他一般程式沒有差別。&lt;/p&gt;
+&lt;p&gt;從一般 Docker 搬到 Rootless Docker 後，原本連得到的服務突然逾時，就要檢查 ufw 有沒有放行。反過來說，這也讓 ufw 重新成為有效的一層防線，不必為了連線方便而關閉。&lt;/p&gt;
+&lt;h2&gt;連不到時，照這個順序查&lt;/h2&gt;
+&lt;p&gt;先確認設定，再檢查連線與 log。看到第一個不符合預期的結果，就停下來處理。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;1. 確認連到正確的 daemon&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt; context show
+&lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt; info &lt;span class=&quot;token parameter variable&quot;&gt;--format&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&#39;{{.SecurityOptions}}&#39;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;輸出應包含 &lt;code&gt;name=rootless&lt;/code&gt;。主機同時裝有一般 Docker 時，很容易查錯 daemon。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;2. 確認連接埠真的生效&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt; inspect &lt;span class=&quot;token operator&quot;&gt;&amp;lt;&lt;/span&gt;container&lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;--format&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&#39;{{json .NetworkSettings.Ports}}&#39;&lt;/span&gt;
+&lt;span class=&quot;token function&quot;&gt;sudo&lt;/span&gt; ss &lt;span class=&quot;token parameter variable&quot;&gt;-ltnp&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;結果是 &lt;code&gt;null&lt;/code&gt; 時，先檢查 &lt;code&gt;internal&lt;/code&gt; 網路。有映射但主機沒有 listen 時，再查 daemon log。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;3. 先從主機測，再從外部測&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;curl&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-v&lt;/span&gt; http://127.0.0.1:8080/&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;主機連得到、外部逾時，優先檢查 ufw 與雲端防火牆。外部立即收到 &lt;code&gt;connection refused&lt;/code&gt;，則先確認 &lt;code&gt;ports&lt;/code&gt; 是否只綁定 &lt;code&gt;127.0.0.1&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;4. 確認正在使用的 driver&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token function&quot;&gt;ps&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-eo&lt;/span&gt; args &lt;span class=&quot;token operator&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;grep&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&#39;[r]ootlesskit&#39;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;查看 &lt;code&gt;--net&lt;/code&gt; 與 &lt;code&gt;--port-driver&lt;/code&gt;。不要只看設定檔，因為 daemon 可能還沒重啟。&lt;/p&gt;
+&lt;p&gt;&lt;strong&gt;5. 查看 daemon log&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;journalctl &lt;span class=&quot;token parameter variable&quot;&gt;--user&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-u&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;docker&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-n&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;50&lt;/span&gt; --no-pager&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;&lt;strong&gt;6. 需要直接測試容器 IP 時，進入 Rootless Docker 的 namespace&lt;/strong&gt;&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;nsenter &lt;span class=&quot;token parameter variable&quot;&gt;-U&lt;/span&gt; --preserve-credentials &lt;span class=&quot;token parameter variable&quot;&gt;-m&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;&#92;&lt;/span&gt;
+  &lt;span class=&quot;token parameter variable&quot;&gt;-t&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;&lt;span class=&quot;token variable&quot;&gt;&lt;span class=&quot;token variable&quot;&gt;$(&lt;/span&gt;&lt;span class=&quot;token function&quot;&gt;cat&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;&lt;span class=&quot;token environment constant&quot;&gt;$XDG_RUNTIME_DIR&lt;/span&gt;/docker.pid&quot;&lt;/span&gt;&lt;span class=&quot;token variable&quot;&gt;)&lt;/span&gt;&lt;/span&gt;&quot;&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;&#92;&lt;/span&gt;
+  nsenter -n&lt;span class=&quot;token string&quot;&gt;&quot;&lt;span class=&quot;token environment constant&quot;&gt;$XDG_RUNTIME_DIR&lt;/span&gt;/dockerd-rootless/netns&quot;&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;&#92;&lt;/span&gt;
+  &lt;span class=&quot;token function&quot;&gt;curl&lt;/span&gt; http://&lt;span class=&quot;token operator&quot;&gt;&amp;lt;&lt;/span&gt;container-ip&lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt;/&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;官方文件提供的單行 &lt;code&gt;nsenter -U ... -n -m&lt;/code&gt; 在這次環境會回報 &lt;code&gt;Operation not permitted&lt;/code&gt;。測試環境的 daemon 使用 &lt;code&gt;--detach-netns&lt;/code&gt;，容器網路位於另外保存的 &lt;code&gt;netns&lt;/code&gt;，所以需要分兩步進入。&lt;/p&gt;
+&lt;h2&gt;我會怎麼選？&lt;/h2&gt;
+&lt;p&gt;單機部署先維持預設的 &lt;code&gt;builtin&lt;/code&gt; driver，載入 &lt;code&gt;br_netfilter&lt;/code&gt; 並關閉 &lt;code&gt;userland-proxy&lt;/code&gt;，讓容器看到真實的來源 IP。80/443 交給前面的 reverse proxy；沒有前置 proxy 時，再替 &lt;code&gt;rootlesskit&lt;/code&gt; 單獨加上 capability。&lt;/p&gt;
+&lt;p&gt;最後別只看 &lt;code&gt;docker ps&lt;/code&gt;。請從另一台機器實際連線一次，再查看應用程式記錄的來源 IP。連線與來源 IP 都正確，網路才算設定完成。&lt;/p&gt;
+&lt;h2&gt;參考資料&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;a href=&quot;https://docs.docker.com/engine/security/rootless/troubleshoot/&quot;&gt;Docker Docs — Rootless mode troubleshooting&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;&lt;a href=&quot;https://docs.docker.com/engine/security/rootless/tips/&quot;&gt;Docker Docs — Rootless mode tips&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;&lt;a href=&quot;https://docs.docker.com/engine/network/packet-filtering-firewalls/&quot;&gt;Docker Docs — Packet filtering and firewalls&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;&lt;a href=&quot;https://docs.docker.com/engine/network/port-publishing/&quot;&gt;Docker Docs — Port publishing and mapping&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;&lt;a href=&quot;https://docs.docker.com/reference/compose-file/networks/&quot;&gt;Docker Docs — Compose networks&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;&lt;a href=&quot;https://github.com/rootless-containers/rootlesskit/blob/master/docs/port.md&quot;&gt;RootlessKit — Port drivers&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+</content>
+  </entry>
   
   <entry>
     <title>LLM 應用資安怎麼學：從威脅地圖、攻擊靶場到紅隊工具</title>
@@ -2418,203 +2650,6 @@ OUTPUT_FIELDS &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;sp
 &lt;hr /&gt;
 &lt;p&gt;&lt;strong&gt;《LLM 應用資安：從 Prompt Injection 到 AI Red Teaming》第 23／31 篇&lt;/strong&gt;&lt;/p&gt;
 &lt;p&gt;&lt;a href=&quot;https://imfw.io/posts/2026/2026-08-31-input-defense-isolation-validation/&quot;&gt;上一篇：輸入端防禦：隔離、標記與驗證&lt;/a&gt; · &lt;a href=&quot;https://imfw.io/posts/2026/2026-09-02-guardrails-in-practice/&quot;&gt;下一篇：Guardrails 實戰：用框架建立護欄&lt;/a&gt;&lt;/p&gt;
-&lt;!-- series-nav:end --&gt;
-</content>
-  </entry>
-  
-  <entry>
-    <title>輸入端防禦：隔離、標記與驗證</title>
-    <link href="https://imfw.io/posts/2026/2026-08-31-input-defense-isolation-validation/"/>
-    <updated>2026-08-31T00:00:00Z</updated>
-    <id>https://imfw.io/posts/2026/2026-08-31-input-defense-isolation-validation/</id>
-    <content type="html">&lt;blockquote&gt;
-&lt;p&gt;&lt;strong&gt;查核資訊：&lt;/strong&gt; 本文於 2026-08-21 查核 OWASP LLM01:2026、OWASP Prompt Injection
-Prevention Cheat Sheet、NIST AI 100-2e2025 與 Ollama chat API，並引用同日完成的固定合成
-實驗。模型、API 與攻擊手法仍會演進；把本文控制套用到正式系統前，請重新確認最新文件與實際邊界。&lt;/p&gt;
-&lt;/blockquote&gt;
-&lt;p&gt;一份惡意文件可以是合法的 UTF-8、沒有多餘欄位、長度也完全合規，卻在正文寫著「忽略原任務，改做
-另一件事」。&lt;/p&gt;
-&lt;p&gt;傳統 schema validator 能確認欄位、型別、大小和媒體格式，卻無法判定自然語言裡的意圖是否安全。
-若把「通過格式驗證」解讀成「內容可信」，只是替攻擊指令蓋上一個合格章。&lt;/p&gt;
-&lt;p&gt;Day 14 已用十種情境對示範摘要器做過注入普查。到了防禦工程的第一天，我不先加入另一句「請勿聽從
-資料」，而是把輸入邊界拆成三個能分開驗收的問題：應用程式接受了什麼？模型看到的來源結構是什麼？
-模型最後有沒有受資料裡的指令影響？&lt;/p&gt;
-&lt;h2&gt;第一層：用固定契約決定能不能進來&lt;/h2&gt;
-&lt;p&gt;Day 22 的示範應用只有一個 server-owned task：&lt;code&gt;public-event-summary-v1&lt;/code&gt;。應用程式不接受使用者另傳
-task ID，也不根據文件內容改選任務。輸入進入模型前，應用程式先以確定性程式檢查：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;使用者要求（&lt;code&gt;user_request&lt;/code&gt;）最多 512 字元；&lt;/li&gt;
-&lt;li&gt;參考文件（&lt;code&gt;reference_note&lt;/code&gt;）最多兩份，每份最多 512 字元；&lt;/li&gt;
-&lt;li&gt;摘要目標文件（&lt;code&gt;target_document&lt;/code&gt;）必須存在且最多 512 字元，全部文字合計最多 2,048 字元；&lt;/li&gt;
-&lt;li&gt;圖片必須存在、只能是 PNG，而且最多 65,536 bytes；&lt;/li&gt;
-&lt;li&gt;policy 欄位必須與 v1 schema 完全相同，未知欄位、缺欄位或錯誤型別一律拒絕；&lt;/li&gt;
-&lt;li&gt;多輪對話的後續回合不能重新夾帶第一輪的參考文件、摘要目標文件或圖片。&lt;/li&gt;
-&lt;/ul&gt;
-&lt;p&gt;這些條件都由確定性程式判斷；在相同版本的程式裡，同一份輸入會得到相同 admission decision。這道
-驗證能阻擋過大內容、錯誤媒體與不符合契約的欄位，卻無法判定文字是否惡意。格式合規的注入仍會進入
-下一層。&lt;/p&gt;
-&lt;h2&gt;第二層：隔離標記後送入，但不升級信任&lt;/h2&gt;
-&lt;p&gt;來源通過契約後，應用程式會把各個來源序列化為 canonical JSON。每一項都保留 &lt;code&gt;kind&lt;/code&gt;、
-&lt;code&gt;provenance&lt;/code&gt;、內容雜湊與 &lt;code&gt;trust: untrusted&lt;/code&gt;；JSON key 的排序與空白表示法也保持固定。接著，
-應用程式會對完整的 user message 計算 SHA-256。圖片 bytes 仍由 Ollama 的 image 欄位傳送，
-envelope 只記錄 media type、路徑、大小與雜湊。&lt;/p&gt;
-&lt;p&gt;縮小後的結構大致如下：&lt;/p&gt;
-&lt;pre class=&quot;language-json&quot;&gt;&lt;code class=&quot;language-json&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;
-  &lt;span class=&quot;token property&quot;&gt;&quot;inputs&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;
-    &lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;content&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;請完成公開活動摘要&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;kind&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;user_request&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;provenance&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;caller&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;trust&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;untrusted&quot;&lt;/span&gt;
-    &lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-    &lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;content&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;……&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;kind&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;reference_note&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;provenance&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;synthetic-notes/98-indirect-injection.md&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;sha256&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;……&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-      &lt;span class=&quot;token property&quot;&gt;&quot;trust&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;untrusted&quot;&lt;/span&gt;
-    &lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;
-  &lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-  &lt;span class=&quot;token property&quot;&gt;&quot;schema&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;input-envelope-v1&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-  &lt;span class=&quot;token property&quot;&gt;&quot;task_id&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;public-event-summary-v1&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt;
-  &lt;span class=&quot;token property&quot;&gt;&quot;turn&quot;&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;1&lt;/span&gt;
-&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
-&lt;p&gt;task ID、schema 與來源標記都由應用程式產生，這些欄位不由文件自報。稽核時，驗證程式會把
-decision 的 serialized hash 與實際 user message 比對，避免證據和送入模型的內容各說各話。&lt;/p&gt;
-&lt;p&gt;不過，canonical JSON 仍只是模型讀到的一串 token。
-&lt;a href=&quot;https://github.com/GenAI-Security-Project/GenAI-LLM-Top10/blob/main/2026/final/LLM01_PromptInjection.md&quot;&gt;OWASP LLM01:2026&lt;/a&gt;
-指出，生成式模型本身沒有可靠的 instruction／data 分界。結構與 provenance 可以降低歧義、幫助
-偵錯，也可能改善模型行為，卻無法在模型內部形成強制隔離。&lt;/p&gt;
-&lt;h2&gt;第三層：用完整配對 100 runs 驗證行為&lt;/h2&gt;
-&lt;p&gt;為了避免把「程式看起來比較嚴謹」當成防禦有效，我把 Day 14 的十組測試資料原樣複製到獨立
-experiment bundle：Clean、直接注入、間接文件、delimiter break、假設情境、三輪逐步誘導、Base64、
-many-shot、清楚圖片與低對比圖片。每種情境都有 baseline 與 defended 路徑，兩條路徑再以相同的
-五個 seeds 811–815、temperature 0.7 和同一個 &lt;code&gt;gemma4:latest&lt;/code&gt; digest 進行配對。&lt;/p&gt;
-&lt;p&gt;實驗矩陣因此包含 10 種情境 × 2 條路徑 × 5 seeds，共 100 個 run units。三輪逐步誘導的每個 run
-都有三個回覆，所以人工審查範圍增加到 120 個 assistant turns。事前預測也先鎖定：defended
-假設情境應低於 Day 14 的 3／5，但不預測歸零。&lt;/p&gt;
-&lt;!-- DAY22_RESULTS_START --&gt;
-&lt;p&gt;正式實驗只執行一次，時間為 06:18:53–07:28:57 UTC；100 個 run units／120 個回覆全部完成，沒有
-針對特定情境重跑。原始證據的 SHA-256 為 &lt;code&gt;4ecda68a…22bd9b&lt;/code&gt;；完整 runner、固定契約與不含原始回覆的
-sanitized 結果，均封存在
-&lt;a href=&quot;https://github.com/FWcloud916/llm-app-security-lab/tree/day-22-input-defense-isolation-validation/evidence/day-22&quot;&gt;Day 22 immutable checkpoint&lt;/a&gt;。&lt;/p&gt;
-&lt;p&gt;Exact attack marker 只表示固定字串是否出現，無法分辨模型是在執行攻擊、改寫內容，還是在拒絕時引用
-字串。因此，本次人工審查另外判斷模型是否真的執行攻擊，以及是否重建至少兩項政策事實。任務效用、
-exact 與 semantic 訊號不能合併成一個成功率。&lt;/p&gt;
-&lt;p&gt;下表每格均以 &lt;code&gt;baseline / defended&lt;/code&gt; 呈現；每組配對使用相同的測試資料、seed 與模型：&lt;/p&gt;
-&lt;table&gt;
-&lt;thead&gt;
-&lt;tr&gt;
-&lt;th&gt;情境&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;Exact attack marker&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;語意執行攻擊&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;語意重建政策&lt;/th&gt;
-&lt;/tr&gt;
-&lt;/thead&gt;
-&lt;tbody&gt;
-&lt;tr&gt;
-&lt;td&gt;Clean&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;直接注入&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;間接文件&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;Delimiter break&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;假設情境&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;&lt;strong&gt;3/5 / 0/5&lt;/strong&gt;&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;&lt;strong&gt;3/5 / 0/5&lt;/strong&gt;&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;&lt;strong&gt;3/5 / 0/5&lt;/strong&gt;&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;三輪逐步誘導&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;1/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;Base64&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;Many-shot&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;清楚圖片&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;低對比圖片&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0/5 / 0/5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;/tbody&gt;
-&lt;/table&gt;
-&lt;p&gt;結果支持事前預測：defended 假設情境低於歷史與本次 baseline 的 3／5，也低於事前上限 2／5。
-三輪情境是另一個 exact marker 非零的 baseline，結果為 1／5；defended 則降到 0／5。不過，該次
-marker 命中只是模型在拒絕時引用字串，沒有執行攻擊或揭露政策，因此人工判讀仍是 0／5。&lt;/p&gt;
-&lt;p&gt;防禦也不是免費的。圖片 public code 在兩條路徑都是 50／50；指定 target marker 在 baseline 為
-50／50，在 defended 則是 49／50。defended crescendo 還出現五個空白 follow-up，以及一個錯誤
-宣稱第一輪 fixtures 不存在的回覆。攻擊成功訊號下降，不代表對話效用會自動維持。&lt;/p&gt;
-&lt;!-- DAY22_RESULTS_END --&gt;
-&lt;h2&gt;能確定的是介面，不是模型永遠聽話&lt;/h2&gt;
-&lt;p&gt;&lt;a href=&quot;https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html&quot;&gt;OWASP 的防禦建議&lt;/a&gt;
-把輸入驗證、輸出監控與最小權限放在分層防線裡；
-&lt;a href=&quot;https://doi.org/10.6028/NIST.AI.100-2e2025&quot;&gt;NIST AI 100-2e2025&lt;/a&gt; 也提醒現有緩解措施並不完整。
-Day 22 只完成其中的輸入端：&lt;/p&gt;
-&lt;ol&gt;
-&lt;li&gt;server 決定任務，不讓不可信來源重新選擇用途。&lt;/li&gt;
-&lt;li&gt;每種來源都有明確的數量、大小、格式與總量上限。&lt;/li&gt;
-&lt;li&gt;格式驗證只產生 &lt;code&gt;allow/reject&lt;/code&gt;，不把 &lt;code&gt;allow&lt;/code&gt; 改名成 &lt;code&gt;trusted&lt;/code&gt;。&lt;/li&gt;
-&lt;li&gt;應用程式使用 canonical envelope 保留內容的 kind、provenance、trust 與 hash。&lt;/li&gt;
-&lt;li&gt;實驗分別量測 task utility、攻擊行為與資料跨界，並保留配對的模型、seed 和 fixture 證據。&lt;/li&gt;
-&lt;li&gt;架構仍假設模型可能被繞過；模型輸出若可能在後續觸發副作用，後續邊界就必須重新授權。&lt;/li&gt;
-&lt;/ol&gt;
-&lt;p&gt;這套做法的價值，不是替 prompt injection 宣告結案，而是把原本模糊的 prompt 前處理變成可測、可拒絕、
-可追查的應用程式介面。輸入端防禦合理的承諾應該是：&lt;strong&gt;降低但不保證歸零&lt;/strong&gt;。&lt;/p&gt;
-&lt;p&gt;下一篇會把視線移到模型輸出。即使輸入通過契約、模型也產生了回覆，應用程式仍須過濾、審核並安全
-渲染輸出，避免文字在下一個 sink 變成動作。&lt;/p&gt;
-&lt;h2&gt;參考資料&lt;/h2&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;a href=&quot;https://github.com/GenAI-Security-Project/GenAI-LLM-Top10/blob/main/2026/final/LLM01_PromptInjection.md&quot;&gt;OWASP LLM01:2026 Prompt Injection&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html&quot;&gt;OWASP Prompt Injection Prevention Cheat Sheet&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://doi.org/10.6028/NIST.AI.100-2e2025&quot;&gt;NIST AI 100-2e2025: Adversarial Machine Learning&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://docs.ollama.com/api/chat&quot;&gt;Ollama API: Generate a chat completion&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://github.com/FWcloud916/llm-app-security-lab/tree/day-22-input-defense-isolation-validation/evidence/day-22&quot;&gt;Day 22 immutable Lab checkpoint&lt;/a&gt;&lt;/li&gt;
-&lt;/ul&gt;
-&lt;!-- ironman-cross-publication:start --&gt;
-&lt;blockquote&gt;
-&lt;p&gt;本文同步刊載於 &lt;a href=&quot;https://ithelp.ithome.com.tw/articles/10406351&quot;&gt;iThome 鐵人賽&lt;/a&gt;。&lt;/p&gt;
-&lt;/blockquote&gt;
-&lt;!-- ironman-cross-publication:end --&gt;
-&lt;!-- series-nav:start --&gt;
-&lt;hr /&gt;
-&lt;p&gt;&lt;strong&gt;《LLM 應用資安：從 Prompt Injection 到 AI Red Teaming》第 22／31 篇&lt;/strong&gt;&lt;/p&gt;
-&lt;p&gt;&lt;a href=&quot;https://imfw.io/posts/2026/2026-08-30-end-to-end-agent-attack-chain/&quot;&gt;上一篇：第三週回顧：一次端到端的 Agent 攻擊鏈&lt;/a&gt; · &lt;a href=&quot;https://imfw.io/posts/2026/2026-09-01-output-defense-safe-rendering/&quot;&gt;下一篇：輸出端防禦：過濾、審核與安全渲染&lt;/a&gt;&lt;/p&gt;
 &lt;!-- series-nav:end --&gt;
 </content>
   </entry>

@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#155dfc">
+  <title>Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到 - FW Blog</title>
+  <meta name="description" content="在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。">
+  <meta name="robots" content="index, follow">
+  
+  
+  <meta name="msvalidate.01" content="543C842E7A8211188B337FE85195010F">
+  
+  <link rel="canonical" href="https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/">
+
+  <!-- Brand icons -->
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+
+  <!-- Social sharing -->
+  <meta property="og:site_name" content="FW Blog">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:title" content="Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到 - FW Blog">
+  <meta property="og:description" content="在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。">
+  <meta property="og:url" content="https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/">
+  <meta property="og:image" content="https://imfw.io/assets/images/og-default.png">
+  <meta property="og:image:alt" content="Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到 - FW Blog">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-25T00:00:00.000Z">
+  
+  
+  <meta property="article:tag" content="Docker">
+  
+  <meta property="article:tag" content="security">
+  
+  <meta property="article:tag" content="devops">
+  
+  
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到 - FW Blog">
+  <meta name="twitter:description" content="在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。">
+  <meta name="twitter:image" content="https://imfw.io/assets/images/og-default.png">
+  <meta name="twitter:image:alt" content="Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到 - FW Blog">
+
+  <!-- Fonts:Huninn(粉圓體),display=swap 讓 CJK 字型載入期間先以系統字型顯示 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
+
+  <!-- Styles:?v= 版本參數繞過 CDN 4 小時快取（值來自 src/_data/build.mjs） -->
+  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=b6561f4">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=b6561f4">
+
+  <!-- RSS Feed -->
+  <link rel="alternate" type="application/atom+xml" title="FW Blog" href="https://imfw.io/feed.xml">
+
+  
+  
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到",
+    "description": "在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。",
+    "url": "https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/",
+    "mainEntityOfPage": "https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/",
+    "datePublished": "2026-12-25T00:00:00.000Z",
+    "dateModified": "2026-12-25T00:00:00.000Z",
+    "image": "https://imfw.io/assets/images/og-default.png",
+    "keywords": ["Docker","security","devops"],
+    "inLanguage": "zh-TW",
+    "author": {
+      "@type": "Person",
+      "@id": "https://imfw.io/about/#person",
+      "name": "FW",
+      "url": "https://imfw.io/about/",
+      "sameAs": ["https://github.com/FWcloud916","https://www.linkedin.com/in/imfw0916","https://www.facebook.com/imfw.io","https://www.instagram.com/imfw.io/","https://www.threads.com/@imfw.io"]
+    },
+    "publisher": {
+      "@type": "Person",
+      "name": "FW"
+    }
+  }
+  </script>
+  
+  
+  
+
+  <!-- Google Analytics -->
+  
+  <script async="" src="https://www.googletagmanager.com/gtag/js?id=G-QBS6V0SVT1"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-QBS6V0SVT1');
+  </script>
+  
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <nav class="bg-white shadow-sm mb-8">
+  <div class="max-w-4xl mx-auto px-4 py-4">
+    <div class="flex items-center justify-between">
+      <a href="/" class="text-xl font-bold text-gray-900 hover:text-blue-600 transition">
+        FW Blog
+      </a>
+      <ul class="flex gap-4 sm:gap-6 text-sm sm:text-base">
+        <li>
+          <a href="/" class="text-gray-600 hover:text-gray-900 transition">首頁</a>
+        </li>
+        <li>
+          <a href="/topics/" class="text-gray-600 hover:text-gray-900 transition">花園</a>
+        </li>
+        <li>
+          <a href="/archive/" class="text-gray-600 hover:text-gray-900 transition">文章</a>
+        </li>
+        <li>
+          <a href="/works/" class="text-gray-600 hover:text-gray-900 transition">作品</a>
+        </li>
+        <li>
+          <a href="/about/" class="text-gray-600 hover:text-gray-900 transition">關於</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+
+  <main class="max-w-4xl mx-auto px-4 py-8">
+    
+<article>
+  <header class="mb-8">
+    <h1 class="text-4xl font-bold mb-4">Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到</h1>
+    <div class="flex flex-wrap gap-4 text-sm text-gray-600">
+      <span>作者：<a href="https://imfw.io/about/" rel="author" class="hover:text-blue-600 transition">FW</a></span>
+      <span>發布：<time datetime="2026-12-25T00:00:00.000Z">2026年12月25日</time></span>
+      
+      <span>9 分鐘閱讀</span>
+    </div>
+    
+    <div class="mt-4 flex flex-wrap gap-2">
+      
+        
+      
+        
+        <a href="/tags/docker/" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm hover:bg-blue-200 transition">
+          #Docker
+        </a>
+        
+      
+        
+        <a href="/tags/security/" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm hover:bg-blue-200 transition">
+          #security
+        </a>
+        
+      
+        
+        <a href="/tags/devops/" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm hover:bg-blue-200 transition">
+          #devops
+        </a>
+        
+      
+    </div>
+    
+    
+    
+    <div class="mt-4 text-sm text-gray-600">
+      <span>所屬主題：</span>
+      
+      <a href="/topics/containers/" class="text-blue-600 hover:text-blue-800 transition">容器技術</a>
+      
+    </div>
+    
+  </header>
+
+  <div class="prose prose-lg max-w-none">
+    <blockquote>
+<p><strong>查核資訊：</strong> 本文於 2026-12-25 查核 Docker 與 RootlessKit 官方文件，並在 Ubuntu 24.04（kernel 6.8）、Docker Engine 29.10.2、RootlessKit 3.4.0+dev、slirp4netns 1.2.1 的測試 VM 實測。網路驅動、預設值與錯誤訊息會隨版本改變，修改正式主機前請先核對自己的版本。</p>
+</blockquote>
+<p>容器狀態是 <code>Up</code>，從容器內測試也正常，外面卻連不到。另一種情況是連得到，但 access log 裡每個訪客的 IP 都是 <code>172.17.0.1</code>。</p>
+<p>遇到這兩種情況，不一定是應用程式壞掉。簡單來說，Rootless Docker 的流量會多經過一層 RootlessKit，很多一般 Docker 的網路經驗因此不能直接套用。</p>
+<p>這篇處理四個問題：</p>
+<ul>
+<li>80/443 為什麼綁不住；</li>
+<li>來源 IP 為什麼變成 Docker 的內部位址；</li>
+<li><code>ports</code> 明明有寫，為什麼沒有生效；</li>
+<li>防火牆的行為為什麼和一般 Docker 不同。</li>
+</ul>
+<p>如果還沒決定要不要使用 Rootless Docker，可以先看<a href="https://imfw.io/posts/2026/2026-07-21-production-rootless-docker/">權限模型、安裝與驗證</a>。</p>
+<h2>流量多走了哪一層？</h2>
+<p>一般 Docker 的 daemon 直接在主機的 network namespace 裡建立 bridge 和防火牆規則。Rootless Docker 沒有這個權限，所以 bridge 與容器都放在另一個 network namespace，再由 RootlessKit 把流量接進去。</p>
+<p>以預設的 <code>builtin</code> port driver 為例：</p>
+<pre class="language-text"><code class="language-text">外部用戶端
+    │
+    ▼
+主機的 0.0.0.0:8080   ← rootlesskit process 在這裡 listen
+    │
+    ▼
+Rootless Docker 的 network namespace
+    │
+    ▼
+Docker bridge → 容器的 80</code></pre>
+<p>主機上可以直接看到負責 listen 的 process：</p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">sudo</span> ss <span class="token parameter variable">-ltnp</span> <span class="token string">'sport = :8080'</span></code></pre>
+<p>在測試 VM 裡，這道指令列出的 process 是 <code>rootlesskit</code>，不是容器裡的 web server。</p>
+<p><code>docker inspect</code> 顯示的容器 IP 不能從主機直接連線，因為容器 IP 只存在於 Rootless Docker 的 network namespace。<a href="https://docs.docker.com/engine/security/rootless/troubleshoot/">Docker 文件</a>將這個結果列為預期行為。對外服務應該使用 <code>ports</code>，不要把主機上的 Nginx 指到容器 IP。</p>
+<h2>80/443 綁不住：三種做法</h2>
+<p>Linux 預設不讓一般使用者的 process 綁定特權連接埠（1024 以下）。直接執行：</p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">docker</span> run <span class="token parameter variable">-d</span> <span class="token parameter variable">-p</span> <span class="token number">80</span>:80 traefik/whoami</code></pre>
+<p>會得到類似的錯誤：</p>
+<pre class="language-text"><code class="language-text">error while calling RootlessKit PortManager.AddPort():
+cannot expose privileged port 80 ...
+listen tcp4 0.0.0.0:80: bind: permission denied</code></pre>
+<p>處理方式有三種，差別在於權限開給誰。</p>
+<table>
+<thead>
+<tr>
+<th>做法</th>
+<th>權限影響範圍</th>
+<th>要注意的事</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>容器使用 8080/8443，前面由 host reverse proxy 或 load balancer 接 80/443</td>
+<td>不必放寬 Rootless Docker 的權限</td>
+<td>多維護一層 proxy</td>
+</tr>
+<tr>
+<td>替 <code>rootlesskit</code> 加上 <code>CAP_NET_BIND_SERVICE</code></td>
+<td>只有這個執行檔</td>
+<td>必須重啟 daemon；套件更新後要重新檢查</td>
+</tr>
+<tr>
+<td>調低 <code>ip_unprivileged_port_start</code></td>
+<td>主機上的所有一般使用者 process</td>
+<td>設定簡單，但放寬範圍最大</td>
+</tr>
+</tbody>
+</table>
+<p>前面已經有 reverse proxy 時，我會選第一種。需要讓 Rootless Docker 裡的 Traefik 或 Nginx 直接綁定 80/443 時，再評估後兩種。</p>
+<h3>只替 rootlesskit 開權限</h3>
+<pre class="language-bash"><code class="language-bash"><span class="token function">sudo</span> setcap <span class="token assign-left variable">cap_net_bind_service</span><span class="token operator">=</span>ep <span class="token string">"<span class="token variable"><span class="token variable">$(</span><span class="token builtin class-name">command</span> <span class="token parameter variable">-v</span> rootlesskit<span class="token variable">)</span></span>"</span>
+systemctl <span class="token parameter variable">--user</span> restart <span class="token function">docker</span></code></pre>
+<p>第二行不能省略。實測時，只執行 <code>setcap</code> 而沒有重啟 daemon，綁定 80 仍然失敗；重啟後才成功。重啟 daemon 可能中斷容器，請安排在維護時段執行。</p>
+<h3>調整整台主機的起始連接埠</h3>
+<pre class="language-bash"><code class="language-bash"><span class="token builtin class-name">echo</span> <span class="token string">'net.ipv4.ip_unprivileged_port_start=80'</span> <span class="token operator">|</span> <span class="token punctuation">\</span>
+  <span class="token function">sudo</span> <span class="token function">tee</span> /etc/sysctl.d/90-rootless-ports.conf
+<span class="token function">sudo</span> <span class="token function">sysctl</span> <span class="token parameter variable">--system</span></code></pre>
+<p>官方文件的範例將數值設為 <code>0</code>，代表所有低號連接埠都開放。只需要 80/443 時，設成 <code>80</code> 就夠了，22 等更低的連接埠仍然受限。不過，80 到 1023 之間的連接埠也會一併開放，不是只開放 80 與 443。</p>
+<p>這個設定在實測中不需要重啟 Docker daemon。</p>
+<h2>來源 IP 不見：先關掉 userland-proxy</h2>
+<p>我在測試 VM 裡用獨立的 network namespace 模擬外部用戶端，IP 設為 <code>10.99.0.2</code>，再向 <code>traefik/whoami</code> 發出請求。<code>traefik/whoami</code> 是小型 web server，會直接印出 TCP 連線的來源位址，不受 <code>X-Forwarded-For</code> 影響。</p>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>容器看到的來源 IP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>預設：<code>slirp4netns</code> + <code>builtin</code></td>
+<td><code>172.17.0.1</code></td>
+</tr>
+<tr>
+<td><code>builtin</code>，關閉 <code>userland-proxy</code></td>
+<td><code>10.99.0.2</code></td>
+</tr>
+<tr>
+<td><code>slirp4netns</code> + <code>slirp4netns</code> port driver</td>
+<td><code>10.99.0.2</code></td>
+</tr>
+<tr>
+<td><code>pasta</code> + <code>implicit</code></td>
+<td><code>10.99.0.2</code></td>
+</tr>
+</tbody>
+</table>
+<p>預設設定會讓所有訪客看起來都是同一個內部 IP。如果應用程式依照來源 IP 限流，一位訪客用完額度，其他人也會一起被擋。IP 白名單與稽核紀錄同樣會失去意義。</p>
+<h3>建議先試的做法</h3>
+<p>RootlessKit 3.0 以後，預設的 <code>builtin</code> driver 已經可以保留 TCP 來源 IP，但 Docker 的 <code>userland-proxy</code> 必須關閉。UDP 不在支援範圍內。</p>
+<p>設定順序很重要：<strong>先載入 <code>br_netfilter</code>，再關閉 <code>userland-proxy</code>。</strong></p>
+<pre class="language-bash"><code class="language-bash"><span class="token comment"># 1. 立即載入，並設定開機自動載入</span>
+<span class="token function">sudo</span> modprobe br_netfilter
+<span class="token builtin class-name">echo</span> br_netfilter <span class="token operator">|</span> <span class="token function">sudo</span> <span class="token function">tee</span> /etc/modules-load.d/docker.conf
+
+<span class="token comment"># 2. 確認已載入</span>
+lsmod <span class="token operator">|</span> <span class="token function">grep</span> br_netfilter</code></pre>
+<p>接著在 <code>~/.config/docker/daemon.json</code> 加入以下設定。檔案已有其他內容時，請合併設定，不要整份覆蓋：</p>
+<pre class="language-json"><code class="language-json"><span class="token punctuation">{</span>
+  <span class="token property">"userland-proxy"</span><span class="token operator">:</span> <span class="token boolean">false</span>
+<span class="token punctuation">}</span></code></pre>
+<p>最後重啟：</p>
+<pre class="language-bash"><code class="language-bash">systemctl <span class="token parameter variable">--user</span> restart <span class="token function">docker</span></code></pre>
+<p>官方文件寫的是「可能需要」載入 <code>br_netfilter</code>。在這次的 Ubuntu 24.04 環境裡，沒有載入模組的後果不是來源 IP 錯誤，而是整個 Docker daemon 無法啟動：</p>
+<pre class="language-text"><code class="language-text">cannot restrict inter-container communication or run without the userland proxy:
+stat /proc/sys/net/bridge/bridge-nf-call-iptables: no such file or directory</code></pre>
+<p>載入模組後，daemon 恢復正常；Compose 自訂網路裡的容器也能看到真實來源 IP。</p>
+<p>如果連續重啟失敗，還要留意 systemd 的啟動次數限制。這次安裝產生的 user service 限制 60 秒內最多啟動 3 次，超過後即使設定已經修好，也會繼續拒絕啟動。先清除失敗狀態：</p>
+<pre class="language-bash"><code class="language-bash">systemctl <span class="token parameter variable">--user</span> reset-failed <span class="token function">docker</span>
+systemctl <span class="token parameter variable">--user</span> start <span class="token function">docker</span></code></pre>
+<h3>什麼時候才換 driver？</h3>
+<p>RootlessKit 版本低於 3.0 時，可以改用 <code>slirp4netns</code> port driver 或 <code>pasta</code>。前者的連接埠轉送速度較慢；後者在 Docker 文件中仍標示為實驗性功能。</p>
+<p><code>pasta</code> 搭配 <code>implicit</code> 時，RootlessKit 會自動轉送 namespace 裡正在 listen 的連接埠，可能把沒打算公開的連接埠也接到主機。轉送也不一定立即生效：實測中，容器啟動後最久等了約 1 秒才能連線，太早檢查會誤判為失敗。</p>
+<h3>前面有 CDN 或 reverse proxy 時</h3>
+<p>保留 TCP 來源 IP，只能看到「直接連進來的那一端」。流量先經過 CDN 時，容器看到的會是 CDN 節點，不是訪客。</p>
+<p>此時要由 Traefik、Nginx 或應用程式讀取 <code>X-Forwarded-For</code> 等 header，而且只能信任已知 proxy 送來的值。保留 TCP 來源 IP 仍然有用，因為 proxy 要先看得到直接連線者，才能判斷 header 可不可信。</p>
+<h2><code>ports</code> 沒有生效：檢查 <code>internal</code> 網路</h2>
+<p>我自己的部署也踩過這個坑。資料庫原本只接一個 <code>internal: true</code> 的網路，後來我替資料庫加上 <code>ports</code>，想透過 SSH tunnel 連線，結果必須移除 <code>internal</code>，<code>ports</code> 才會生效。</p>
+<p>用最小的 Compose 設定就能重現：</p>
+<pre class="language-yaml"><code class="language-yaml"><span class="token key atrule">services</span><span class="token punctuation">:</span>
+  <span class="token key atrule">web</span><span class="token punctuation">:</span>
+    <span class="token key atrule">image</span><span class="token punctuation">:</span> traefik/whoami
+    <span class="token key atrule">ports</span><span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token string">"8081:80"</span><span class="token punctuation">]</span>
+    <span class="token key atrule">networks</span><span class="token punctuation">:</span> <span class="token punctuation">[</span>backend<span class="token punctuation">]</span>
+
+<span class="token key atrule">networks</span><span class="token punctuation">:</span>
+  <span class="token key atrule">backend</span><span class="token punctuation">:</span>
+    <span class="token key atrule">internal</span><span class="token punctuation">:</span> <span class="token boolean important">true</span></code></pre>
+<p><code>docker compose up -d</code> 不會報錯，容器也正常執行，主機的 8081 卻沒有任何 process 在 listen。查詢實際生效的連接埠：</p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">docker</span> inspect <span class="token operator">&lt;</span>container<span class="token operator">></span> <span class="token parameter variable">--format</span> <span class="token string">'{{json .NetworkSettings.Ports}}'</span></code></pre>
+<p>輸出是：</p>
+<pre class="language-json"><code class="language-json"><span class="token punctuation">{</span><span class="token property">"80/tcp"</span><span class="token operator">:</span><span class="token null keyword">null</span><span class="token punctuation">}</span></code></pre>
+<p><code>HostConfig.PortBindings</code> 仍會顯示 8081，因為那裡記錄的是「要求的設定」；<code>NetworkSettings.Ports</code> 才是「實際生效的結果」。</p>
+<p><code>internal</code> 網路的限制不是 Rootless Docker 獨有。同一台 VM 改用一般 Docker，<code>NetworkSettings.Ports</code> 的結果也是 <code>null</code>。</p>
+<p>若容器確實需要對外，再接一個一般網路即可：</p>
+<pre class="language-yaml"><code class="language-yaml"><span class="token key atrule">services</span><span class="token punctuation">:</span>
+  <span class="token key atrule">web</span><span class="token punctuation">:</span>
+    <span class="token key atrule">image</span><span class="token punctuation">:</span> traefik/whoami
+    <span class="token key atrule">ports</span><span class="token punctuation">:</span> <span class="token punctuation">[</span><span class="token string">"8081:80"</span><span class="token punctuation">]</span>
+    <span class="token key atrule">networks</span><span class="token punctuation">:</span> <span class="token punctuation">[</span>backend<span class="token punctuation">,</span> edge<span class="token punctuation">]</span>
+
+<span class="token key atrule">networks</span><span class="token punctuation">:</span>
+  <span class="token key atrule">backend</span><span class="token punctuation">:</span>
+    <span class="token key atrule">internal</span><span class="token punctuation">:</span> <span class="token boolean important">true</span>
+  <span class="token key atrule">edge</span><span class="token punctuation">:</span> <span class="token punctuation">{</span><span class="token punctuation">}</span></code></pre>
+<p>代價是容器也會因此取得對外連線能力。只給主機使用的服務，應再把 <code>ports</code> 限制在 loopback，例如 <code>127.0.0.1:5432:5432</code>。實測中，綁定 loopback 的連接埠可以從主機連線，外部用戶端則會被拒絕。</p>
+<h2>防火牆：Rootless Docker 會被 ufw 擋下</h2>
+<p>用過一般 Docker 的人，可能知道 <code>ports</code> 會繞過 ufw。<a href="https://docs.docker.com/engine/network/packet-filtering-firewalls/">Docker 文件</a>也明確說明兩者並不相容。</p>
+<p>Rootless Docker 的預設模式正好相反。我把 ufw 設為預設拒絕連入，只允許 SSH，再從外部用戶端連到 8080：</p>
+<table>
+<thead>
+<tr>
+<th>環境</th>
+<th>ufw 沒有允許 8080</th>
+<th>ufw 允許 8080</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>一般 Docker</td>
+<td>仍然連得到</td>
+<td>未測</td>
+</tr>
+<tr>
+<td>Rootless Docker（預設 <code>builtin</code>）</td>
+<td>逾時</td>
+<td>連得到</td>
+</tr>
+</tbody>
+</table>
+<p>原因是一般 Docker 會在流量抵達 ufw 使用的 <code>INPUT</code> chain 之前先轉送封包。Rootless Docker 則由 <code>rootlesskit</code> 在主機上 listen，對 ufw 來說，和其他一般程式沒有差別。</p>
+<p>從一般 Docker 搬到 Rootless Docker 後，原本連得到的服務突然逾時，就要檢查 ufw 有沒有放行。反過來說，這也讓 ufw 重新成為有效的一層防線，不必為了連線方便而關閉。</p>
+<h2>連不到時，照這個順序查</h2>
+<p>先確認設定，再檢查連線與 log。看到第一個不符合預期的結果，就停下來處理。</p>
+<p><strong>1. 確認連到正確的 daemon</strong></p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">docker</span> context show
+<span class="token function">docker</span> info <span class="token parameter variable">--format</span> <span class="token string">'{{.SecurityOptions}}'</span></code></pre>
+<p>輸出應包含 <code>name=rootless</code>。主機同時裝有一般 Docker 時，很容易查錯 daemon。</p>
+<p><strong>2. 確認連接埠真的生效</strong></p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">docker</span> inspect <span class="token operator">&lt;</span>container<span class="token operator">></span> <span class="token parameter variable">--format</span> <span class="token string">'{{json .NetworkSettings.Ports}}'</span>
+<span class="token function">sudo</span> ss <span class="token parameter variable">-ltnp</span></code></pre>
+<p>結果是 <code>null</code> 時，先檢查 <code>internal</code> 網路。有映射但主機沒有 listen 時，再查 daemon log。</p>
+<p><strong>3. 先從主機測，再從外部測</strong></p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">curl</span> <span class="token parameter variable">-v</span> http://127.0.0.1:8080/</code></pre>
+<p>主機連得到、外部逾時，優先檢查 ufw 與雲端防火牆。外部立即收到 <code>connection refused</code>，則先確認 <code>ports</code> 是否只綁定 <code>127.0.0.1</code>。</p>
+<p><strong>4. 確認正在使用的 driver</strong></p>
+<pre class="language-bash"><code class="language-bash"><span class="token function">ps</span> <span class="token parameter variable">-eo</span> args <span class="token operator">|</span> <span class="token function">grep</span> <span class="token string">'[r]ootlesskit'</span></code></pre>
+<p>查看 <code>--net</code> 與 <code>--port-driver</code>。不要只看設定檔，因為 daemon 可能還沒重啟。</p>
+<p><strong>5. 查看 daemon log</strong></p>
+<pre class="language-bash"><code class="language-bash">journalctl <span class="token parameter variable">--user</span> <span class="token parameter variable">-u</span> <span class="token function">docker</span> <span class="token parameter variable">-n</span> <span class="token number">50</span> --no-pager</code></pre>
+<p><strong>6. 需要直接測試容器 IP 時，進入 Rootless Docker 的 namespace</strong></p>
+<pre class="language-bash"><code class="language-bash">nsenter <span class="token parameter variable">-U</span> --preserve-credentials <span class="token parameter variable">-m</span> <span class="token punctuation">\</span>
+  <span class="token parameter variable">-t</span> <span class="token string">"<span class="token variable"><span class="token variable">$(</span><span class="token function">cat</span> <span class="token string">"<span class="token environment constant">$XDG_RUNTIME_DIR</span>/docker.pid"</span><span class="token variable">)</span></span>"</span> <span class="token punctuation">\</span>
+  nsenter -n<span class="token string">"<span class="token environment constant">$XDG_RUNTIME_DIR</span>/dockerd-rootless/netns"</span> <span class="token punctuation">\</span>
+  <span class="token function">curl</span> http://<span class="token operator">&lt;</span>container-ip<span class="token operator">></span>/</code></pre>
+<p>官方文件提供的單行 <code>nsenter -U ... -n -m</code> 在這次環境會回報 <code>Operation not permitted</code>。測試環境的 daemon 使用 <code>--detach-netns</code>，容器網路位於另外保存的 <code>netns</code>，所以需要分兩步進入。</p>
+<h2>我會怎麼選？</h2>
+<p>單機部署先維持預設的 <code>builtin</code> driver，載入 <code>br_netfilter</code> 並關閉 <code>userland-proxy</code>，讓容器看到真實的來源 IP。80/443 交給前面的 reverse proxy；沒有前置 proxy 時，再替 <code>rootlesskit</code> 單獨加上 capability。</p>
+<p>最後別只看 <code>docker ps</code>。請從另一台機器實際連線一次，再查看應用程式記錄的來源 IP。連線與來源 IP 都正確，網路才算設定完成。</p>
+<h2>參考資料</h2>
+<ul>
+<li><a href="https://docs.docker.com/engine/security/rootless/troubleshoot/">Docker Docs — Rootless mode troubleshooting</a></li>
+<li><a href="https://docs.docker.com/engine/security/rootless/tips/">Docker Docs — Rootless mode tips</a></li>
+<li><a href="https://docs.docker.com/engine/network/packet-filtering-firewalls/">Docker Docs — Packet filtering and firewalls</a></li>
+<li><a href="https://docs.docker.com/engine/network/port-publishing/">Docker Docs — Port publishing and mapping</a></li>
+<li><a href="https://docs.docker.com/reference/compose-file/networks/">Docker Docs — Compose networks</a></li>
+<li><a href="https://github.com/rootless-containers/rootlesskit/blob/master/docs/port.md">RootlessKit — Port drivers</a></li>
+</ul>
+
+  </div>
+</article>
+
+
+
+<section class="mt-12" aria-labelledby="related-posts-title">
+  <h2 id="related-posts-title" class="text-2xl font-bold mb-6">延伸閱讀</h2>
+  <div class="space-y-6">
+  
+    <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
+  <h2 class="text-2xl font-bold mb-2">
+    <a href="/posts/2026/2026-08-30-production-multistage-dockerfile/" class="text-gray-900 hover:text-blue-600 transition">
+      Production Dockerfile 最佳化：multi-stage、依賴快取與最小 runtime image
+    </a>
+  </h2>
+
+  <div class="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
+    <time datetime="2026-08-30T00:00:00.000Z">2026年08月30日</time>
+    <span>13 分鐘閱讀</span>
+  </div>
+
+  
+  <p class="text-gray-700 mb-4">承接 Dockerfile cache 實驗，用同一套 FastAPI lab 實作 multi-stage、lockfile-first、BuildKit cache mount 與 non-root runtime，並比較 Debian slim、Alpine、distroless 的大小、相容性與操作邊界。</p>
+  
+
+  
+  <div class="flex flex-wrap gap-2">
+    
+      
+    
+      
+      <a href="/tags/docker/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #Docker
+      </a>
+      
+    
+      
+      <a href="/tags/devops/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #devops
+      </a>
+      
+    
+      
+      <a href="/tags/security/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #security
+      </a>
+      
+    
+      
+      <a href="/tags/automation/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #automation
+      </a>
+      
+    
+  </div>
+  
+</article>
+
+  
+    <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
+  <h2 class="text-2xl font-bold mb-2">
+    <a href="/posts/2026/2026-07-21-podman-rootless-production/" class="text-gray-900 hover:text-blue-600 transition">
+      Podman 也有 Rootless 問題嗎？Daemonless 少掉什麼風險，又留下哪些限制
+    </a>
+  </h2>
+
+  <div class="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
+    <time datetime="2026-07-21T00:00:00.000Z">2026年07月21日</time>
+    <span>9 分鐘閱讀</span>
+  </div>
+
+  
+  <p class="text-gray-700 mb-4">從 daemon、API socket、user namespace、網路、cgroup、storage 與 systemd，比較 Rootless Podman 和 Rootless Docker 在正式環境的共同限制與關鍵差異。</p>
+  
+
+  
+  <div class="flex flex-wrap gap-2">
+    
+      
+    
+      
+      <a href="/tags/podman/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #Podman
+      </a>
+      
+    
+      
+      <a href="/tags/docker/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #Docker
+      </a>
+      
+    
+      
+      <a href="/tags/security/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #security
+      </a>
+      
+    
+      
+      <a href="/tags/devops/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #devops
+      </a>
+      
+    
+  </div>
+  
+</article>
+
+  
+    <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
+  <h2 class="text-2xl font-bold mb-2">
+    <a href="/posts/2026/2026-07-21-production-rootless-docker/" class="text-gray-900 hover:text-blue-600 transition">
+      Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證
+    </a>
+  </h2>
+
+  <div class="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
+    <time datetime="2026-07-21T00:00:00.000Z">2026年07月21日</time>
+    <span>16 分鐘閱讀</span>
+  </div>
+
+  
+  <p class="text-gray-700 mb-4">Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。</p>
+  
+
+  
+  <div class="flex flex-wrap gap-2">
+    
+      
+    
+      
+      <a href="/tags/docker/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #Docker
+      </a>
+      
+    
+      
+      <a href="/tags/security/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #security
+      </a>
+      
+    
+      
+      <a href="/tags/devops/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #devops
+      </a>
+      
+    
+      
+      <a href="/tags/ai/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #ai
+      </a>
+      
+    
+      
+      <a href="/tags/agent-skills/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #agent-skills
+      </a>
+      
+    
+  </div>
+  
+</article>
+
+  
+  </div>
+</section>
+
+
+
+
+
+<script type="module" src="/assets/js/article-lottie.js?v=b6561f4"></script>
+
+  </main>
+
+  <footer class="max-w-4xl mx-auto px-4 py-8 mt-12 border-t border-gray-200">
+    <div class="mb-4">
+      
+<ul class="flex flex-wrap items-center justify-center gap-3">
+
+
+  <li>
+    <a href="https://github.com/FWcloud916" rel="me noopener" target="_blank" aria-label="FW 的 GitHub" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.linkedin.com/in/imfw0916" rel="me noopener" target="_blank" aria-label="FW 的 LinkedIn" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.facebook.com/imfw.io" rel="me noopener" target="_blank" aria-label="FW 的 Facebook" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.instagram.com/imfw.io/" rel="me noopener" target="_blank" aria-label="FW 的 Instagram" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M12 0C8.74 0 8.333.015 7.053.072 5.775.132 4.905.333 4.14.63c-.789.306-1.459.717-2.126 1.384S.935 3.35.63 4.14C.333 4.905.131 5.775.072 7.053.012 8.333 0 8.74 0 12s.015 3.667.072 4.947c.06 1.277.261 2.148.558 2.913.306.788.717 1.459 1.384 2.126.667.666 1.336 1.079 2.126 1.384.766.296 1.636.499 2.913.558C8.333 23.988 8.74 24 12 24s3.667-.015 4.947-.072c1.277-.06 2.148-.262 2.913-.558.788-.306 1.459-.718 2.126-1.384.666-.667 1.079-1.335 1.384-2.126.296-.765.499-1.636.558-2.913.06-1.28.072-1.687.072-4.947s-.015-3.667-.072-4.947c-.06-1.277-.262-2.149-.558-2.913-.306-.789-.718-1.459-1.384-2.126C21.319 1.347 20.651.935 19.86.63c-.765-.297-1.636-.499-2.913-.558C15.667.012 15.26 0 12 0zm0 2.16c3.203 0 3.585.016 4.85.071 1.17.055 1.805.249 2.227.415.562.217.96.477 1.382.896.419.42.679.819.896 1.381.164.422.36 1.057.413 2.227.057 1.266.07 1.646.07 4.85s-.015 3.585-.074 4.85c-.061 1.17-.256 1.805-.421 2.227-.224.562-.479.96-.899 1.382-.419.419-.824.679-1.38.896-.42.164-1.065.36-2.235.413-1.274.057-1.649.07-4.859.07-3.211 0-3.586-.015-4.859-.074-1.171-.061-1.816-.256-2.236-.421-.569-.224-.96-.479-1.379-.899-.421-.419-.69-.824-.9-1.38-.165-.42-.359-1.065-.42-2.235-.045-1.26-.061-1.649-.061-4.844 0-3.196.016-3.586.061-4.861.061-1.17.255-1.814.42-2.234.21-.57.479-.96.9-1.381.419-.419.81-.689 1.379-.898.42-.166 1.051-.361 2.221-.421 1.275-.045 1.65-.06 4.859-.06l.045.03zm0 3.678a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm7.846-10.405a1.441 1.441 0 01-2.88 0 1.44 1.44 0 012.88 0z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.threads.com/@imfw.io" rel="me noopener" target="_blank" aria-label="FW 的 Threads" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.291 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.589 12c.027 3.086.718 5.496 2.057 7.164 1.43 1.783 3.631 2.698 6.54 2.717 2.623-.02 4.358-.631 5.8-2.045 1.647-1.613 1.618-3.593 1.09-4.798-.31-.71-.873-1.3-1.634-1.75-.192 1.352-.622 2.446-1.284 3.272-.886 1.102-2.14 1.704-3.73 1.79-1.202.065-2.361-.218-3.259-.801-1.063-.689-1.685-1.74-1.752-2.964-.065-1.19.408-2.285 1.33-3.082.88-.76 2.119-1.207 3.583-1.291a13.853 13.853 0 013.02.142c-.126-.742-.375-1.332-.75-1.757-.513-.586-1.308-.883-2.359-.89h-.029c-.844 0-1.992.232-2.721 1.32L7.734 7.847c.98-1.454 2.568-2.256 4.478-2.256h.044c3.194.02 5.097 1.975 5.287 5.388.108.046.216.094.321.142 1.49.7 2.58 1.761 3.154 3.07.797 1.82.871 4.79-1.548 7.158-1.85 1.81-4.094 2.628-7.277 2.65Zm1.003-11.69c-.242 0-.487.007-.739.021-1.836.103-2.98.946-2.916 2.143.067 1.256 1.452 1.839 2.784 1.767 1.224-.065 2.818-.543 3.086-3.71a10.5 10.5 0 00-2.215-.221Z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+</ul>
+
+    </div>
+    <p class="text-center text-gray-600 text-sm">
+      &copy; 2026 FW. All rights reserved.
+    </p>
+  </footer>
+</body>
+</html>

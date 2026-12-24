@@ -20,6 +20,16 @@ Author: FW (https://imfw.io/about/)
 
 ## Posts
 
+### Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到
+
+- Published: 2026-12-25T00:00:00.000Z
+
+- URL: https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/
+- Tags: Docker, security, devops
+
+- Description: 在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。
+
+
 ### LLM 應用資安怎麼學：從威脅地圖、攻擊靶場到紅隊工具
 
 - Published: 2026-09-09T00:00:00.000Z
@@ -430,14 +440,14 @@ Author: FW (https://imfw.io/about/)
 - Description: 從 daemon、API socket、user namespace、網路、cgroup、storage 與 systemd，比較 Rootless Podman 和 Rootless Docker 在正式環境的共同限制與關鍵差異。
 
 
-### 正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署
+### Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證
 
 - Published: 2026-07-21T00:00:00.000Z
 
 - URL: https://imfw.io/posts/2026/2026-07-21-production-rootless-docker/
 - Tags: Docker, security, devops, ai, agent-skills
 
-- Description: 從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。
+- Description: Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。
 
 
 ### Docker 與 Podman 要達成的是同一件事：什麼是容器化

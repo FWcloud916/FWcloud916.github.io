@@ -52,8 +52,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
 
   <!-- Styles:?v= 版本參數繞過 CDN 4 小時快取（值來自 src/_data/build.mjs） -->
-  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=7e33859">
-  <link rel="stylesheet" href="/assets/css/styles.css?v=7e33859">
+  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=b6561f4">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=b6561f4">
 
   <!-- RSS Feed -->
   <link rel="alternate" type="application/atom+xml" title="FW Blog" href="https://imfw.io/feed.xml">
@@ -108,6 +108,50 @@
 <h1 class="text-3xl font-bold mb-8">標籤: devops</h1>
 
 <div class="space-y-6">
+
+
+  <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
+  <h2 class="text-2xl font-bold mb-2">
+    <a href="/posts/2026/2026-12-25-rootless-docker-networking/" class="text-gray-900 hover:text-blue-600 transition">
+      Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到
+    </a>
+  </h2>
+
+  <div class="flex flex-wrap gap-4 text-sm text-gray-600 mb-4">
+    <time datetime="2026-12-25T00:00:00.000Z">2026年12月25日</time>
+    <span>9 分鐘閱讀</span>
+  </div>
+
+  
+  <p class="text-gray-700 mb-4">在 Ubuntu 24.04 與 Docker 29.10 實測 Rootless Docker 的對外連線，說明綁定 80/443 的三種做法、保留真實來源 IP 的設定，以及 internal 網路與 ufw 的影響，並附上依序排查的指令。</p>
+  
+
+  
+  <div class="flex flex-wrap gap-2">
+    
+      
+    
+      
+      <a href="/tags/docker/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #Docker
+      </a>
+      
+    
+      
+      <a href="/tags/security/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #security
+      </a>
+      
+    
+      
+      <a href="/tags/devops/" class="px-2 py-1 bg-gray-100 text-gray-700 rounded text-sm hover:bg-gray-200 transition">
+        #devops
+      </a>
+      
+    
+  </div>
+  
+</article>
 
 
   <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
@@ -301,7 +345,7 @@
   <article class="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition">
   <h2 class="text-2xl font-bold mb-2">
     <a href="/posts/2026/2026-07-21-production-rootless-docker/" class="text-gray-900 hover:text-blue-600 transition">
-      正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署
+      Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證
     </a>
   </h2>
 
@@ -311,7 +355,7 @@
   </div>
 
   
-  <p class="text-gray-700 mb-4">從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。</p>
+  <p class="text-gray-700 mb-4">Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。</p>
   
 
   
