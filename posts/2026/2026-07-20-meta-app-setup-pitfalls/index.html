@@ -14,7 +14,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#155dfc">
   <title>一個 Meta App 搞不定三平台：FB / IG / Threads 申請實戰踩坑記 - FW Blog</title>
-  <meta name="description" content="實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組 Secret — dashboard 操作、Tester 邀請、token 生命週期的第一手踩坑記錄。">
+  <meta name="description" content="實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組憑證 — App ID 與 App Secret 的位置、Tester 邀請、token 生命週期的第一手踩坑記錄。">
   <meta name="robots" content="index, follow">
   
   
@@ -31,7 +31,7 @@
   <meta property="og:site_name" content="FW Blog">
   <meta property="og:locale" content="zh_TW">
   <meta property="og:title" content="一個 Meta App 搞不定三平台：FB / IG / Threads 申請實戰踩坑記 - FW Blog">
-  <meta property="og:description" content="實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組 Secret — dashboard 操作、Tester 邀請、token 生命週期的第一手踩坑記錄。">
+  <meta property="og:description" content="實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組憑證 — App ID 與 App Secret 的位置、Tester 邀請、token 生命週期的第一手踩坑記錄。">
   <meta property="og:url" content="https://imfw.io/posts/2026/2026-07-20-meta-app-setup-pitfalls/">
   <meta property="og:image" content="https://imfw.io/assets/images/og-default.png">
   <meta property="og:image:alt" content="一個 Meta App 搞不定三平台：FB / IG / Threads 申請實戰踩坑記 - FW Blog">
@@ -51,7 +51,7 @@
   
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="一個 Meta App 搞不定三平台：FB / IG / Threads 申請實戰踩坑記 - FW Blog">
-  <meta name="twitter:description" content="實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組 Secret — dashboard 操作、Tester 邀請、token 生命週期的第一手踩坑記錄。">
+  <meta name="twitter:description" content="實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組憑證 — App ID 與 App Secret 的位置、Tester 邀請、token 生命週期的第一手踩坑記錄。">
   <meta name="twitter:image" content="https://imfw.io/assets/images/og-default.png">
   <meta name="twitter:image:alt" content="一個 Meta App 搞不定三平台：FB / IG / Threads 申請實戰踩坑記 - FW Blog">
 
@@ -61,8 +61,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
 
   <!-- Styles:?v= 版本參數繞過 CDN 4 小時快取（值來自 src/_data/build.mjs） -->
-  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=b6561f4">
-  <link rel="stylesheet" href="/assets/css/styles.css?v=b6561f4">
+  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=e83d7e6">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=e83d7e6">
 
   <!-- RSS Feed -->
   <link rel="alternate" type="application/atom+xml" title="FW Blog" href="https://imfw.io/feed.xml">
@@ -74,7 +74,7 @@
     "@context": "https://schema.org",
     "@type": "BlogPosting",
     "headline": "一個 Meta App 搞不定三平台：FB / IG / Threads 申請實戰踩坑記",
-    "description": "實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組 Secret — dashboard 操作、Tester 邀請、token 生命週期的第一手踩坑記錄。",
+    "description": "實際到 developers.facebook.com 幫自動發文工具辦 FB / IG / Threads 的 API 權限，結果建了兩個 App、管三組憑證 — App ID 與 App Secret 的位置、Tester 邀請、token 生命週期的第一手踩坑記錄。",
     "url": "https://imfw.io/posts/2026/2026-07-20-meta-app-setup-pitfalls/",
     "mainEntityOfPage": "https://imfw.io/posts/2026/2026-07-20-meta-app-setup-pitfalls/",
     "datePublished": "2026-07-20T00:00:00.000Z",
@@ -148,7 +148,7 @@
       <span>作者：<a href="https://imfw.io/about/" rel="author" class="hover:text-blue-600 transition">FW</a></span>
       <span>發布：<time datetime="2026-07-20T00:00:00.000Z">2026年07月20日</time></span>
       
-      <span>5 分鐘閱讀</span>
+      <span>6 分鐘閱讀</span>
     </div>
     
     <div class="mt-4 flex flex-wrap gap-2">
@@ -187,7 +187,7 @@
   </header>
 
   <div class="prose prose-lg max-w-none">
-    <p><a href="/posts/2026/2026-07-13-social-platform-apis-2026/">上一篇</a>整理了 2026 年社群平台 API 的現況
+    <p>之前在<a href="/posts/2026/2026-07-13-social-platform-apis-2026/">單人開發者的生存指南</a>整理了 2026 年社群平台 API 的現況
 這篇記錄實際到 developers.facebook.com 把 App 辦下來的過程</p>
 <p>動手前我以為「一個 Meta App 搞定 FB / IG / Threads 三平台」
 動手後發現 : 是<strong>兩個 App、三組憑證</strong></p>
@@ -215,10 +215,44 @@
 <tr>
 <td>Threads</td>
 <td><strong>App B</strong> ( Use case 選 Access the Threads API )</td>
-<td>App B 的 App ID / Secret</td>
+<td>App B 的 <strong>Threads App ID / Secret</strong></td>
 </tr>
 </tbody>
 </table>
+<h2>App ID 和 App Secret 在哪裡找</h2>
+<blockquote>
+<p>這一節在 2026-12-25 依 Meta 官方文件整理，沒有重新登入 dashboard 逐項確認，選單可能再改版</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>要找的憑證</th>
+<th>App Dashboard 位置</th>
+<th>用在哪裡</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Meta App ID / App Secret</td>
+<td>App settings → Basic</td>
+<td>Facebook</td>
+</tr>
+<tr>
+<td>Threads App ID / App Secret</td>
+<td>App settings → Basic，找標示 <strong>Threads</strong> 的欄位；找不到就看 Threads use case 左側選單的 Settings</td>
+<td>Threads OAuth</td>
+</tr>
+<tr>
+<td>Instagram App ID / App Secret</td>
+<td>Instagram → API setup with Instagram login → 3. Set up Instagram business login → Business login settings</td>
+<td>Instagram OAuth</td>
+</tr>
+</tbody>
+</table>
+<p>最容易拿錯的是 Threads : 建好 App 之後，裡面會有<strong>兩組</strong> App ID / Secret
+打 Threads API 要用標示 Threads 的那組，不是一般的 Meta App ID</p>
+<p>App Secret 等同密碼，只放在 server 端，不要寫進前端或 commit 進 repo
+Meta App Secret 如果外洩，到 App settings → Basic 重設，再更新所有用到它的服務</p>
 <p>為什麼會長這樣 ? 兩個坑造成的，一個一個講</p>
 <h2>坑一：Threads 必須另建一個獨立 App</h2>
 <p>新版的 Create App 流程裡，<strong>Use case 決定一切</strong> — 它決定這個 App 之後能加哪些 API 、權限與產品</p>
@@ -229,7 +263,7 @@
 <li>My Apps → <strong>Create App</strong> ( 不能沿用 FB / IG 那個 )</li>
 <li>Use case 選 <strong>Access the Threads API</strong></li>
 <li>在 use case 設定裡勾權限 : <code>threads_basic</code> ( 必要 ) + <code>threads_content_publish</code></li>
-<li>App settings → Basic 拿 App ID / App Secret</li>
+<li>App settings → Basic 拿 <strong>Threads App ID / Threads App Secret</strong> ( 同頁的一般 App ID 不是這組 )</li>
 </ol>
 <p>Threads 跟 IG 本來就是完全獨立的產品，token 、 Secret 、權限都分開
 現在連 App 都要分開，心理上就當它們是不同公司吧</p>
@@ -239,16 +273,18 @@ IG 帳號轉成商業或創作者帳號 ( 免費、可逆 ) 就能直接授權</
 <p>設定流程 :</p>
 <ol>
 <li>App dashboard → Add Product → <strong>Instagram</strong> → 選 <strong>Instagram API with Instagram Login</strong></li>
-<li>到「 API setup with Instagram business login 」頁面設定</li>
+<li>到「 API setup with Instagram login 」頁面，展開 Business login settings</li>
 </ol>
 <p>坑就在第 2 步的頁面裡 —
 這個 product 有<strong>自己專屬的 Instagram App ID / App Secret</strong>
 跟 App settings → Basic 那組<strong>不是同一組</strong>!!</p>
-<pre class="language-bash"><code class="language-bash"><span class="token comment"># .env — 同一個 App 卻有兩組憑證</span>
+<pre class="language-bash"><code class="language-bash"><span class="token comment"># .env — 兩個 App、三組憑證</span>
 <span class="token assign-left variable">META_APP_ID</span><span class="token operator">=</span><span class="token punctuation">..</span>.        <span class="token comment"># App settings → Basic ( FB 用 )</span>
 <span class="token assign-left variable">META_APP_SECRET</span><span class="token operator">=</span><span class="token punctuation">..</span>.
 <span class="token assign-left variable">IG_APP_ID</span><span class="token operator">=</span><span class="token punctuation">..</span>.          <span class="token comment"># Instagram product 頁面 ( IG 用 )</span>
-<span class="token assign-left variable">IG_APP_SECRET</span><span class="token operator">=</span><span class="token punctuation">..</span>.</code></pre>
+<span class="token assign-left variable">IG_APP_SECRET</span><span class="token operator">=</span><span class="token punctuation">..</span>.
+<span class="token assign-left variable">THREADS_APP_ID</span><span class="token operator">=</span><span class="token punctuation">..</span>.     <span class="token comment"># App B 的 Threads 專屬欄位 ( Threads 用 )</span>
+<span class="token assign-left variable">THREADS_APP_SECRET</span><span class="token operator">=</span><span class="token punctuation">..</span>.</code></pre>
 <p>拿錯組去跑 OAuth，錯誤訊息不會告訴你「你拿錯組了」，只會讓你懷疑人生
 發 IG 的另外兩個限制順便記著 : 圖片<strong>只收 JPEG</strong> 且必須放在<strong>公開 URL</strong> ( Meta 伺服器會自己來抓 )</p>
 <h2>Facebook：坑最少，但要先有粉專</h2>
@@ -258,7 +294,7 @@ IG 帳號轉成商業或創作者帳號 ( 免費、可逆 ) 就能直接授權</
 <li>App dashboard → Add Product → <strong>Facebook Login for Business</strong></li>
 <li>到 <a href="https://developers.facebook.com/tools/explorer">Graph API Explorer</a> 產生 User token，勾三個權限 :
 <code>pages_manage_posts</code> + <code>pages_read_engagement</code> + <code>pages_show_list</code></li>
-<li>用它換<strong>長效 Page token</strong></li>
+<li>用 User token 換<strong>長效 Page token</strong></li>
 </ol>
 <p>換到的 Page token 在 dev mode 、權限不變的情況下<strong>幾乎不過期</strong>
 辦一次就可以忘記它，三平台裡的模範生</p>
@@ -315,6 +351,8 @@ dashboard 發邀請是一段，到手機 App 裡接受邀請是另一段</p>
 <h2>參考資料</h2>
 <ul>
 <li><a href="https://developers.facebook.com/docs/development/create-an-app/threads-use-case/">Threads Use Case — App Development with Meta</a></li>
+<li><a href="https://developers.facebook.com/docs/development/create-an-app/app-dashboard/basic-settings/">App Dashboard — Basic Settings</a></li>
+<li><a href="https://developers.facebook.com/docs/threads/get-started/">Threads API — Get Started</a></li>
 <li><a href="https://developers.facebook.com/docs/threads/get-started/create-an-app/">Threads API — Create an App</a></li>
 <li><a href="https://developers.facebook.com/docs/threads/get-started/get-access-tokens-and-permissions/">Threads API — Access Tokens and Permissions</a></li>
 <li><a href="https://developers.facebook.com/docs/instagram-platform/create-an-instagram-app/">Instagram Platform — Create an Instagram App</a></li>
@@ -425,7 +463,7 @@ dashboard 發邀請是一段，到手機 App 裡接受邀請是另一段</p>
 </section>
 
 
-<script type="module" src="/assets/js/article-lottie.js?v=b6561f4"></script>
+<script type="module" src="/assets/js/article-lottie.js?v=e83d7e6"></script>
 
   </main>
 
