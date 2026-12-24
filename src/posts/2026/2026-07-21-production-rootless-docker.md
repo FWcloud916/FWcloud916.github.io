@@ -1,5 +1,5 @@
 ---
-title: 正式環境為什麼需要 Rootless Docker？從 root 權限風險到可驗證部署
+title: Rootless Docker 是什麼？和一般 Docker 的差別、安裝流程與正式環境驗證
 date: 2026-07-21
 tags:
   - Docker
@@ -7,10 +7,10 @@ tags:
   - devops
   - ai
   - agent-skills
-description: 從 Docker daemon、socket 與 user namespace 的權限邊界，說明正式環境採用 Rootless Docker 的價值、限制，以及如何用 skill-rootless-docker 安全完成盤點、安裝、遷移與驗證。
+description: Rootless Docker 讓 daemon 與容器都不以 host root 執行。本文比較 rootless 與 rootful 的權限差別，整理 Ubuntu 安裝步驟、80/443 設定、使用限制，以及上線前的驗證清單。
 ---
 
-> **查核資訊：** 本文於 2026-07-21 查核 Docker 官方文件與 `skill-rootless-docker` 專案內容，並於 2026-08-29 再次確認 Rootless Docker 的權限模型、必要條件與 cgroup 限制。Docker 的支援版本、套件庫指令與各 Linux 發行版的安全限制可能變動，實際修改主機前請再次確認官方文件。
+> **查核資訊：** 本文於 2026-07-21 查核 Docker 官方文件與 `skill-rootless-docker` 專案內容，並於 2026-08-29 再次確認 Rootless Docker 的權限模型、必要條件與 cgroup 限制；2026-12-25 補充預設網路的來源 IP 與 ufw 行為。Docker 的支援版本、套件庫指令與各 Linux 發行版的安全限制可能變動，實際修改主機前請再次確認官方文件。
 
 很多 Docker 教學都會把這行指令列為安裝後的第一件事：
 
@@ -179,7 +179,7 @@ readiness for user deployer. Do not change the host.
 
 ## 一條適合 Ubuntu production 的落地路線
 
-以下不是可以直接複製到任何主機的萬用 script，而是一條變更順序。套件庫與支援版本會變動，實際安裝前仍要以 [Docker 官方 Ubuntu 文件](https://docs.docker.com/engine/install/ubuntu/) 為準。
+以下不是可以直接複製到任何主機的萬用 script，而是一套變更順序。套件庫與支援版本會變動，實際安裝前仍要以 [Docker 官方 Ubuntu 文件](https://docs.docker.com/engine/install/ubuntu/) 為準。
 
 ### 第一步：選定 account 與 migration 策略
 
@@ -307,6 +307,8 @@ Rootless process 預設不能直接綁定特權連接埠。最單純的設計是
 
 Firewall 也一樣。偵測到 `ufw`、`firewalld`、`nft` 或 `iptables`，不等於它正在管理這台主機，更不代表可以自動開放 80/443。應先讀取現有 policy，只新增實際需要、來源範圍最小的規則，最後從外部 client 驗證。
 
+Rootless Docker 的預設網路設定還有兩個容易誤判的地方。第一，容器看不到訪客的真實 IP。第二，主機啟用 ufw 並預設拒絕連入時，沒有放行的連接埠會被擋下。實測結果與排查步驟整理在 [Rootless Docker 網路實戰](https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/)。
+
 ## Installer 顯示成功，還不算完成
 
 正式環境最常見的錯誤，是看到 `dockerd-rootless-setuptool.sh install` exit code 0 就宣布完成。
@@ -346,7 +348,7 @@ Rootless 是更小的 host privilege，不是免費且透明的相容模式。
 
 [Docker 官方的 Rootless tips](https://docs.docker.com/engine/security/rootless/tips/)說明，rootless mode 的 `--cpus`、`--memory`、`--pids-limit` 等 cgroup flags，需要 cgroup v2 與 systemd。即使條件成立，systemd 預設也可能只將部分 controllers 委派給非 root 使用者。
 
-因此，在 `docker compose.yml` 設定 limit，不代表 kernel 一定會強制執行。需要 CPU、cpuset、I/O、memory 或 pids 控制的 workload，要檢查 `docker info`、可用 controllers 與 user service delegation。Docker 若警告某個 limit 被忽略，就不能把它列為已完成的 production guardrail。
+因此，在 `compose.yaml` 設定 limit，不代表 kernel 一定會強制執行。需要 CPU、cpuset、I/O、memory 或 pids 控制的 workload，要檢查 `docker info`、可用 controllers 與 user service delegation。Docker 若警告某個 limit 被忽略，就不能把它列為已完成的 production guardrail。
 
 ### Bind mount 會遇到 UID/GID mapping
 
