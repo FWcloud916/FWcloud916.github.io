@@ -39,7 +39,7 @@
 
 | Component | Version (lockfile) | Role |
 |---|---|---|
-| Node.js | 22 (CI: `node-version: '22'`) | runtime |
+| Node.js | 24 ([.nvmrc](../.nvmrc), also used by CI) | runtime |
 | @11ty/eleventy | 3.2.0 | static site generator (ESM config: [eleventy.config.mjs](../eleventy.config.mjs)) |
 | tailwindcss + @tailwindcss/cli | 4.3.5 | CSS framework; v4 CSS-based config, compiled by the standalone CLI |
 | @tailwindcss/typography | 0.5.20 | `prose` classes for Markdown post bodies |
@@ -299,7 +299,7 @@ No staging environment; no env files or secrets beyond the implicit `GITHUB_TOKE
 
 ### Deployment Pipeline
 
-Push to `main` (or manual `workflow_dispatch`) → GitHub Actions: full-history checkout → Node 22 setup (npm cache) → `npm ci` → `npm test` → `npm run build` (`NODE_ENV=production`) → `peaceiris/actions-gh-pages@v4` publishes `_site/` to the `gh-pages` branch with `cname: imfw.io` → non-blocking IndexNow notification for affected public URLs.
+Push to `main` (or manual `workflow_dispatch`) → GitHub Actions: full-history checkout → Node setup from `.nvmrc` (24, npm cache) → `npm ci` → `npm test` → `npm run build` (`NODE_ENV=production`) → `peaceiris/actions-gh-pages@v4` publishes `_site/` to the `gh-pages` branch with `cname: imfw.io` → non-blocking IndexNow notification for affected public URLs.
 
 The verification gate is `npm test` (vitest): unit tests for [lib/filters.mjs](../lib/filters.mjs), content rules for posts, notes, and works, and a build smoke suite that runs `npm run build` and asserts on `_site/` (CNAME, feed order, compiled CSS, discovery pages, SEO metadata/JSON-LD, sitemap/robots, and social-image dimensions). A failing test blocks the deploy. There is still no linter.
 

@@ -4,7 +4,7 @@ Get your 11ty blog up and running in minutes!
 
 ## Prerequisites
 
-- Node.js 18 or higher (CI builds with Node 22)
+- Node.js 24 (`nvm use` reads `.nvmrc`; CI uses the same file)
 - npm or yarn
 - Git
 - A GitHub account (for deployment)

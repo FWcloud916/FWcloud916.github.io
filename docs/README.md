@@ -470,7 +470,7 @@ The repository includes GitHub Actions workflow for automatic deployment.
 #### Process
 
 1. Checkout code
-2. Setup Node.js 22
+2. Setup Node.js from `.nvmrc` (24)
 3. Install dependencies (`npm ci`)
 4. Run the verification gate (`npm test`)
 5. Build site (`npm run build`)
