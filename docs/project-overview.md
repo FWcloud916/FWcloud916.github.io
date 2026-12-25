@@ -264,8 +264,10 @@ serialization), `filterByTag`, `filterByCategory`, `filterByUrls`, `topicsForPos
 ## 7. Background Jobs & Scheduled Tasks
 
 N/A — static site; no workers or schedules. Automation is limited to the deploy workflow (§10) and
-[.github/dependabot.yml](../.github/dependabot.yml), which opens weekly PRs for npm devDependencies
-(grouped) and GitHub Actions, on top of GitHub's default security alerts.
+[.github/dependabot.yml](../.github/dependabot.yml), which opens weekly npm and GitHub Actions update
+PRs on top of GitHub's default security alerts. Only routine **minor/patch** npm devDependency updates
+are grouped into one PR; **major** bumps and **security** updates each get their own PR so a bad
+upgrade stays easy to isolate.
 
 ## 8. External Service Integrations
 
@@ -273,7 +275,7 @@ N/A — static site; no workers or schedules. Automation is limited to the deplo
 |---|---|---|
 | GitHub Pages | deploy target (`gh-pages` branch, CNAME `imfw.io`) | active |
 | GitHub Actions | [.github/workflows/deploy.yml](../.github/workflows/deploy.yml) | active |
-| Dependabot | [.github/dependabot.yml](../.github/dependabot.yml) — weekly npm/GitHub Actions update PRs, plus GitHub's default security alerts | active |
+| Dependabot | [.github/dependabot.yml](../.github/dependabot.yml) — weekly npm/GitHub Actions update PRs (minor/patch grouped; majors and security updates separate), plus GitHub's default security alerts | active |
 | Google Search Console | DNS ownership verification; optional HTML-meta hook in [src/_includes/layouts/base.njk](../src/_includes/layouts/base.njk) | verified through DNS; sitemap submitted; HTML token intentionally empty |
 | Bing Webmaster Tools | same layout, keyed by `site.bingSiteVerification` | verified; sitemap submitted |
 | Google Analytics (gtag.js) | [src/_includes/layouts/base.njk](../src/_includes/layouts/base.njk), keyed by `site.googleAnalyticsId` | active (`G-QBS6V0SVT1`) |
