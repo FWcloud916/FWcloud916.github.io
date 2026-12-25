@@ -40,18 +40,18 @@
 | Component | Version (lockfile) | Role |
 |---|---|---|
 | Node.js | 22 (CI: `node-version: '22'`) | runtime |
-| @11ty/eleventy | 3.1.6 | static site generator (ESM config: [eleventy.config.mjs](../eleventy.config.mjs)) |
-| tailwindcss + @tailwindcss/cli | 4.3.2 | CSS framework; v4 CSS-based config, compiled by the standalone CLI |
+| @11ty/eleventy | 3.2.0 | static site generator (ESM config: [eleventy.config.mjs](../eleventy.config.mjs)) |
+| tailwindcss + @tailwindcss/cli | 4.3.5 | CSS framework; v4 CSS-based config, compiled by the standalone CLI |
 | @tailwindcss/typography | 0.5.20 | `prose` classes for Markdown post bodies |
-| @11ty/eleventy-img | 6.0.4 | build-time image optimization (`eleventyImageTransformPlugin`) |
-| @11ty/eleventy-plugin-rss | 3.0.0 | Atom feed filters (`dateToRfc3339`, `absoluteUrl`, …) |
+| @11ty/eleventy-img | 7.1.1 | build-time image optimization (`eleventyImageTransformPlugin`) |
+| @11ty/eleventy-plugin-rss | 4.0.1 | Atom feed filters (`dateToRfc3339`, `absoluteUrl`, …) |
 | @11ty/eleventy-plugin-syntaxhighlight | 5.0.2 | Prism.js syntax highlighting at build time |
 | prism-themes | 1.9.0 | Prism One Dark CSS (passthrough-copied from node_modules) |
 | lottie-web | 5.13.0 | pinned local light/SVG article-animation player, loaded on demand |
 | luxon | 3.7.2 | date formatting filters |
-| pinyin-pro | 3.28.1 | Chinese→pinyin transliteration for the custom `slug` filter |
+| pinyin-pro | 3.29.5 | Chinese→pinyin transliteration for the custom `slug` filter |
 | npm-run-all | 4.1.5 | runs the two watch processes in parallel (`npm start`) |
-| vitest | 3.2.7 | test runner (`npm test`): filter units, content checks, build smoke |
+| vitest | 4.1.12 | test runner (`npm test`): filter units, content checks, build smoke |
 | gray-matter | 4.0.3 | frontmatter parsing in tests (tests/helpers.mjs) |
 
 Notes:
