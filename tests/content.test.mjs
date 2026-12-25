@@ -97,7 +97,7 @@ describe("Garden note frontmatter", () => {
 });
 
 describe("作品庫資料", () => {
-  const allowedCategories = ["agent-skill", "project", "tool"];
+  const allowedCategories = ["agent-skill", "web-tool", "project", "tool"];
   const categoryIds = works.categories.map((category) => category.id);
   const postUrls = new Set(posts.map((post) =>
     `/${post.file.replace(/^src\//, "").replace(/\.md$/, "/")}`

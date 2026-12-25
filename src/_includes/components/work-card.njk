@@ -1,4 +1,4 @@
-<article data-work-id="{{ work.id }}" class="overflow-hidden bg-white rounded-lg shadow-md hover:shadow-lg transition md:grid md:grid-cols-[16rem_1fr]">
+<article data-work-id="{{ work.id }}" class="overflow-hidden bg-white rounded-lg shadow-md hover:shadow-lg transition{% if work.image %} md:grid md:grid-cols-[16rem_1fr]{% endif %}">
   {% if work.image %}
   <div class="bg-white md:flex md:items-center">
     <img src="{{ work.image }}"

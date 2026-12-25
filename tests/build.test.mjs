@@ -121,6 +121,14 @@ describe("build output", () => {
     }
   });
 
+  it("關於頁與作品頁連到 imfw.dev 的四個工具網站", () => {
+    for (const page of ["about/index.html", "works/index.html"]) {
+      for (const host of ["imfw.dev", "labor.imfw.dev", "ticket.imfw.dev", "link-cleaner.imfw.dev"]) {
+        expect(read(page), page).toContain(`href="https://${host}/"`);
+      }
+    }
+  });
+
   it("作品庫進入 sitemap 與 llms.txt，但不成為文章或 Garden 內容", () => {
     expect(read("sitemap.xml")).toContain("<loc>https://imfw.io/works/</loc>");
     const llms = read("llms.txt");

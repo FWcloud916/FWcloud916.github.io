@@ -6,6 +6,11 @@
       "description": "把實際工作流程整理成可安裝、可重播，也能被驗證的 Agent 能力。"
     },
     {
+      "id": "web-tool",
+      "title": "線上工具",
+      "description": "打開瀏覽器就能用的繁體中文小工具，免費、不用註冊。"
+    },
+    {
       "id": "project",
       "title": "作品專案",
       "description": "從問題、設計到交付結果都能公開檢查的實作專案。"
@@ -95,6 +100,69 @@
         "url": "https://github.com/FWcloud916/skill-rootless-docker"
       },
       "relatedPost": "/posts/2026/2026-07-21-production-rootless-docker/"
+    },
+    {
+      "id": "imfw-toolkit",
+      "category": "web-tool",
+      "title": "imfw.dev 工具箱",
+      "description": "收錄日期計算、請假攻略、坪數換算、TDEE 與食物熱量等小工具，每個工具都有文章說明用法、算法與限制。",
+      "tags": [
+        "Astro",
+        "Cloudflare Workers",
+        "日期計算",
+        "單位換算"
+      ],
+      "primaryAction": {
+        "label": "開啟 imfw.dev 工具箱",
+        "url": "https://imfw.dev/"
+      }
+    },
+    {
+      "id": "laborer-calc",
+      "category": "web-tool",
+      "title": "勞動計算機",
+      "description": "試算台灣的勞健保、實領薪資、資遣費、加班費與特休，列出每一步算式與官方資料來源。",
+      "tags": [
+        "Astro",
+        "TypeScript",
+        "勞動法規",
+        "薪資試算"
+      ],
+      "primaryAction": {
+        "label": "開啟勞動計算機",
+        "url": "https://labor.imfw.dev/"
+      }
+    },
+    {
+      "id": "ticket-coach",
+      "category": "web-tool",
+      "title": "搶票練習場",
+      "description": "模擬拓元的購票流程與驗證碼輸入，開賣前先練習操作並計時。獨立練習工具，非拓元官方。",
+      "tags": [
+        "JavaScript",
+        "靜態網站",
+        "搶票練習"
+      ],
+      "primaryAction": {
+        "label": "開啟搶票練習場",
+        "url": "https://ticket.imfw.dev/"
+      }
+    },
+    {
+      "id": "link-cleaner",
+      "category": "web-tool",
+      "title": "連結清理工具",
+      "description": "移除分享連結的追蹤參數，並還原 Threads 等平台的短連結。",
+      "tags": [
+        "TypeScript",
+        "Cloudflare Workers",
+        "隱私",
+        "開源"
+      ],
+      "primaryAction": {
+        "label": "開啟連結清理工具",
+        "url": "https://link-cleaner.imfw.dev/"
+      }
     }
   ]
 }

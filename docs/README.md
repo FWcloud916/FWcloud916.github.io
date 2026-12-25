@@ -2,7 +2,7 @@
 
 > **Type:** How-to guides
 > **Audience:** Developers and AI assistants working on the blog
-> **Last updated:** 2026-08-10
+> **Last updated:** 2026-12-25
 
 Complete documentation for the FW Blog.
 
@@ -267,7 +267,7 @@ They are global Eleventy data, not a collection: adding a work MUST NOT add it t
 article archive, Garden notes, or Atom feed. Category and item array order is the visible order;
 categories without items are hidden.
 
-Supported category IDs are `agent-skill`, `project`, and `tool`. Add an item like this:
+Supported category IDs are `agent-skill`, `web-tool` (sites used in the browser, such as imfw.dev), `project`, and `tool` (developer tools). Add an item like this:
 
 ```json
 {

@@ -2,7 +2,7 @@
 
 > **Type:** Explanation
 > **Audience:** Developers, AI assistants, and any tooling that needs project context
-> **Last updated:** 2026-08-13
+> **Last updated:** 2026-12-25
 >
 > Static personal blog (imfw.io) built with Eleventy 3 and Tailwind CSS v4, deployed to GitHub Pages. Related docs: [README.md](README.md) (how-tos), [../DESIGN.md](../DESIGN.md) (design system), [../AGENTS.md](../AGENTS.md) (agent guide).
 
@@ -210,7 +210,7 @@ Maturity values are `seedling`（萌芽）, `growing`（成長中）, and `everg
 `/notes/<slug>/` and are included in sitemap／llms surfaces but not the article archive or Atom feed.
 
 **Work** — an ordered item in [src/_data/works.json](../src/_data/works.json), grouped under one of
-`agent-skill`, `project`, or `tool`. Every item has a unique kebab-case `id`, `title`, `description`,
+`agent-skill`, `web-tool`, `project`, or `tool`. Every item has a unique kebab-case `id`, `title`, `description`,
 non-empty unique `tags`, and an HTTPS `primaryAction`; it MAY add a local `image` plus required
 `imageAlt`, an `installCommand`, and a canonical `relatedPost`. Works are global data rather than an
 Eleventy collection, so adding one does not change article, Garden, archive, or feed inventories.

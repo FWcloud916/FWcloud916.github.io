@@ -5,7 +5,7 @@
 **Ticket:** N/A
 **Related plan:** [fw-blog-roadmap-PROGRESS.md](../_plans/fw-blog-roadmap-PROGRESS.md)
 **Created:** 2026-07-27
-**Updated:** 2026-08-12
+**Updated:** 2026-12-25
 
 ---
 
@@ -85,6 +85,11 @@ source text is retained verbatim enough for row-level audit and future work.
 - [ ] Update matching `tests/build.test.mjs` assertions with every SEO implementation. _(standing practice, not a one-off item — no existing assertions found for any of the unimplemented items above, so nothing to reconcile yet)_
 
 ## Work log
+
+### 2026-12-25
+
+- Linked the four imfw.dev tool sites from `/works/` (new `web-tool` category) and `/about/`.
+  Work cards without an image no longer reserve the image column at `md`. Not deployed yet.
 
 ### 2026-08-12
 
