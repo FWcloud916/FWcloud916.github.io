@@ -51,7 +51,7 @@
 | luxon | 3.7.2 | date formatting filters |
 | pinyin-pro | 3.29.5 | Chinese→pinyin transliteration for the custom `slug` filter |
 | npm-run-all | 4.1.5 | runs the two watch processes in parallel (`npm start`) |
-| vitest | 4.1.12 | test runner (`npm test`): filter units, content checks, build smoke |
+| vitest | 5.1.2 | test runner (`npm test`): filter units, content checks, build smoke |
 | gray-matter | 4.0.3 | frontmatter parsing in tests (tests/helpers.mjs) |
 
 Notes:
