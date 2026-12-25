@@ -31,6 +31,7 @@ edits) can skip; do not pre-load all docs.
 ## Commands
 
 ```bash
+nvm use            # Node 24 from .nvmrc (same file as CI)
 npm install        # install dependencies
 npm start          # dev server at http://localhost:8080 + Tailwind watch
 npm test           # vitest: filter units + content checks + build smoke — the verification gate for "done"

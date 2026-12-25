@@ -21,6 +21,7 @@ See [QUICKSTART.md](QUICKSTART.md) for detailed setup instructions.
 
 ```bash
 # Install dependencies
+nvm use        # Node 24 (.nvmrc)
 npm install
 
 # Start development server

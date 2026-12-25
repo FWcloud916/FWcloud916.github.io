@@ -90,6 +90,11 @@ source text is retained verbatim enough for row-level audit and future work.
 
 - Linked the four imfw.dev tool sites from `/works/` (new `web-tool` category) and `/about/`.
   Work cards without an image no longer reserve the image column at `md`. Tests 142/142.
+- Commit `a5b33b0` — updated packages; Dependabot alerts 27 → 0. `@11ty/eleventy-plugin-rss` 3 → 4 with
+  identical feed output; an override moves `@tailwindcss/typography` to a fixed `postcss-selector-parser`.
+  Vitest 5 is deferred. npm 10 failed to resolve the update (`edgesOut`), so npm 11 wrote the lockfile.
+- Commit `3ec406f` — Node 22 → 24, pinned in `.nvmrc` for both local work and CI. All 416 output files
+  are identical to the Node 22 build.
 
 ### 2026-08-12
 

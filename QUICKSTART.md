@@ -21,6 +21,7 @@ cd FWcloud916.github.io
 ### 2. Install Dependencies
 
 ```bash
+nvm use        # Node 24 (.nvmrc)
 npm install
 ```
 
