@@ -654,6 +654,37 @@ Author: FW (https://imfw.io/about/)
 
 
 
+### imfw.dev 工具箱
+
+- Type: 線上工具
+- Description: 收錄日期計算、請假攻略、坪數換算、TDEE 與食物熱量等小工具，每個工具都有文章說明用法、算法與限制。
+- Source: https://imfw.dev/
+
+
+### 勞動計算機
+
+- Type: 線上工具
+- Description: 試算台灣的勞健保、實領薪資、資遣費、加班費與特休，列出每一步算式與官方資料來源。
+- Source: https://labor.imfw.dev/
+
+
+### 搶票練習場
+
+- Type: 線上工具
+- Description: 模擬拓元的購票流程與驗證碼輸入，開賣前先練習操作並計時。獨立練習工具，非拓元官方。
+- Source: https://ticket.imfw.dev/
+
+
+### 連結清理工具
+
+- Type: 線上工具
+- Description: 移除分享連結的追蹤參數，並還原 Threads 等平台的短連結。
+- Source: https://link-cleaner.imfw.dev/
+
+
+
+
+
 
 
 
