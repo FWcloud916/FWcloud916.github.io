@@ -89,7 +89,7 @@ source text is retained verbatim enough for row-level audit and future work.
 ### 2026-12-25
 
 - Linked the four imfw.dev tool sites from `/works/` (new `web-tool` category) and `/about/`.
-  Work cards without an image no longer reserve the image column at `md`. Not deployed yet.
+  Work cards without an image no longer reserve the image column at `md`. Tests 142/142.
 
 ### 2026-08-12
 
