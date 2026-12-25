@@ -20,6 +20,16 @@ Author: FW (https://imfw.io/about/)
 
 ## Posts
 
+### 後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作
+
+- Published: 2026-12-25T00:00:00.000Z
+
+- URL: https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/
+- Tags: security, cryptography, devops
+
+- Description: 從「先存後解」威脅、NIST 三個正式標準、格密碼的玩具範例，到用 OpenSSL 3.5 實際跑 ML-KEM、ML-DSA 與混合 TLS，一次看懂 PQC 要換掉什麼、代價在哪裡、該從哪裡開始。
+
+
 ### Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到
 
 - Published: 2026-12-25T00:00:00.000Z
@@ -717,6 +727,8 @@ Author: FW (https://imfw.io/about/)
 - api: https://imfw.io/tags/api/
 
 - automation: https://imfw.io/tags/automation/
+
+- cryptography: https://imfw.io/tags/cryptography/
 
 - devops: https://imfw.io/tags/devops/
 

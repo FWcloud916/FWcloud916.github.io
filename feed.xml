@@ -12,6 +12,342 @@
   
   
   <entry>
+    <title>後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作</title>
+    <link href="https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/"/>
+    <updated>2026-12-25T00:00:00Z</updated>
+    <id>https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/</id>
+    <content type="html">&lt;p&gt;量子電腦還沒有能力破解 RSA，今天的加密流量卻已經暴露在風險裡。攻擊者可以先把加密封包錄下來，等十年後量子電腦成熟再慢慢解開。&lt;/p&gt;
+&lt;p&gt;後量子密碼學（Post-Quantum Cryptography，PQC）要處理的就是這個時間差。PQC 不需要量子電腦，在現有的 CPU 上就能執行，差別在於 PQC 依賴的數學難題，目前沒有已知的量子演算法能有效解開。&lt;/p&gt;
+&lt;p&gt;這篇文章會依序講清楚四件事：PQC 換掉的是哪一層密碼學、NIST 已經定案的標準是哪幾個、格密碼為什麼難破，以及怎麼用 OpenSSL 3.5 親手跑一次。&lt;/p&gt;
+&lt;h2&gt;PQC 換掉的是公鑰密碼，不是 AES&lt;/h2&gt;
+&lt;p&gt;現代加密通訊大致分成兩層。公鑰密碼負責「在不安全的網路上協商出一把共享金鑰」與「證明這份資料是誰簽的」；對稱式密碼（例如 AES）負責用那把共享金鑰加密大量資料。&lt;/p&gt;
+&lt;p&gt;量子電腦對這兩層的威脅程度差很多：&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;密碼類別&lt;/th&gt;
+&lt;th&gt;代表演算法&lt;/th&gt;
+&lt;th&gt;量子攻擊&lt;/th&gt;
+&lt;th&gt;影響&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;公鑰：金鑰交換&lt;/td&gt;
+&lt;td&gt;RSA、ECDH、X25519&lt;/td&gt;
+&lt;td&gt;Shor 演算法&lt;/td&gt;
+&lt;td&gt;可在多項式時間內破解，需要整個換掉&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;公鑰：數位簽章&lt;/td&gt;
+&lt;td&gt;RSA、ECDSA、Ed25519&lt;/td&gt;
+&lt;td&gt;Shor 演算法&lt;/td&gt;
+&lt;td&gt;同上&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;對稱式加密&lt;/td&gt;
+&lt;td&gt;AES-128、AES-256&lt;/td&gt;
+&lt;td&gt;Grover 演算法&lt;/td&gt;
+&lt;td&gt;只有平方根等級的加速，維持足夠金鑰長度即可&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;雜湊&lt;/td&gt;
+&lt;td&gt;SHA-256、SHA-3&lt;/td&gt;
+&lt;td&gt;Grover 演算法&lt;/td&gt;
+&lt;td&gt;同上&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;NIST IR 8547 對這點講得很直接：NIST 核准的對稱式密碼標準受已知量子攻擊的影響，遠小於公鑰密碼標準。只要對稱式演算法提供至少 128 位元的古典安全強度，就被認為達到 PQC 安全分類中的 Category 1。&lt;/p&gt;
+&lt;p&gt;所以 PQC 遷移的主角是公鑰密碼。TLS 的 AES-GCM、ChaCha20-Poly1305 不需要因為量子電腦而更換，TLS 交握時的金鑰交換與憑證簽章才需要更換。&lt;/p&gt;
+&lt;h2&gt;為什麼現在就要處理：先存後解&lt;/h2&gt;
+&lt;p&gt;NIST IR 8547 用一個簡單的不等式說明遷移時程。假設：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;X&lt;/strong&gt;：資料需要保密的年數。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Y&lt;/strong&gt;：組織完成遷移需要的年數。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Z&lt;/strong&gt;：能破解密碼的量子電腦還要幾年才會出現。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;如果 X + Y 大於 Z，資料就會在保密期限內被解開。一份病歷要保密 20 年、遷移要花 5 年，就算量子電腦還要 15 年才出現，現在開始遷移也已經來不及了。&lt;/p&gt;
+&lt;p&gt;這個威脅叫做「harvest now, decrypt later」（先存後解，HNDL）。NIST IR 8547 把 HNDL 列為 PQC 遷移急迫的主要原因之一，並建議優先遷移金鑰交換。&lt;/p&gt;
+&lt;p&gt;數位簽章的情況不同。簽章只在驗證當下有意義。就算攻擊者十年後能偽造簽章，也改變不了當時的驗證結果，所以簽章不受 HNDL 影響。NIST IR 8547 仍然認為簽章遷移也很急迫，原因是簽章牽涉憑證、CA、韌體與程式碼簽署，需要協調的單位更多，耗時也更長。&lt;/p&gt;
+&lt;h2&gt;NIST 已經定案的標準&lt;/h2&gt;
+&lt;p&gt;NIST 在 2024-08-13 發布了前三個正式的 PQC 標準。三個演算法都改了名字，舊名稱仍常出現在論文與舊文件中：&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;標準&lt;/th&gt;
+&lt;th&gt;正式名稱&lt;/th&gt;
+&lt;th&gt;原名&lt;/th&gt;
+&lt;th&gt;用途&lt;/th&gt;
+&lt;th&gt;數學基礎&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;FIPS 203&lt;/td&gt;
+&lt;td&gt;ML-KEM&lt;/td&gt;
+&lt;td&gt;CRYSTALS-Kyber&lt;/td&gt;
+&lt;td&gt;金鑰封裝（取代 ECDH）&lt;/td&gt;
+&lt;td&gt;模格（Module Lattice）&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;FIPS 204&lt;/td&gt;
+&lt;td&gt;ML-DSA&lt;/td&gt;
+&lt;td&gt;CRYSTALS-Dilithium&lt;/td&gt;
+&lt;td&gt;數位簽章（取代 ECDSA、RSA 簽章）&lt;/td&gt;
+&lt;td&gt;模格&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;FIPS 205&lt;/td&gt;
+&lt;td&gt;SLH-DSA&lt;/td&gt;
+&lt;td&gt;SPHINCS+&lt;/td&gt;
+&lt;td&gt;數位簽章（備援）&lt;/td&gt;
+&lt;td&gt;雜湊函式&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;還在路上的有兩個：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;FN-DSA（預計為 FIPS 206）&lt;/strong&gt;：以 Falcon 為基礎的簽章演算法，簽章比 ML-DSA 小很多。截至 2026-12-11，NIST CSRC 的 PQC 專案頁面仍未列出 FIPS 206 草案。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;HQC&lt;/strong&gt;：NIST 在 2025-03-11 宣布選入，定位是 ML-KEM 的備援。HQC 建立在錯誤更正碼上，不是格密碼。萬一格密碼出現突破性攻擊，HQC 仍然有另一套數學假設可以依靠。NIST 當時預估約一年後提出草案、2027 年定稿；截至本文查證日，NIST 的專案新聞頁同樣還沒有出現 HQC 草案。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;p&gt;NIST IR 8547 也建議了預設參數：ML-KEM 預設使用 &lt;strong&gt;ML-KEM-768&lt;/strong&gt;，理由是安全餘裕大、效能代價合理。ML-KEM-768 屬於 Category 3，安全強度與 AES-192 相當。&lt;/p&gt;
+&lt;p&gt;SLH-DSA 存在的理由是分散風險。ML-KEM 與 ML-DSA 都建立在格密碼上，如果格密碼被攻破，兩個標準會同時失效。SLH-DSA 只依賴雜湊函式的安全性，假設更保守，代價是簽章更大、簽章速度更慢。&lt;/p&gt;
+&lt;h2&gt;格密碼的直覺：在雜訊裡藏祕密&lt;/h2&gt;
+&lt;p&gt;ML-KEM 與 ML-DSA 的安全性來自 Learning With Errors（LWE）問題，更精確地說是 LWE 的模格版本。LWE 的核心概念可以用國中數學理解。&lt;/p&gt;
+&lt;p&gt;給你一組線性方程式 &lt;code&gt;A·s = b&lt;/code&gt;，求出未知向量 &lt;code&gt;s&lt;/code&gt;。高斯消去法幾秒就能解。現在在每個方程式的結果上加一點小雜訊 &lt;code&gt;e&lt;/code&gt;，變成 &lt;code&gt;A·s + e = b&lt;/code&gt;，問題就完全不同了：雜訊讓消去法每做一步就放大一次誤差，維度一高，目前已知的古典與量子演算法都無法有效率地還原 &lt;code&gt;s&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;下面這段 Python 是一個玩具版 LWE 加密，只加密一個位元，參數小到毫無安全性可言。這段程式示範的是：持有私鑰的人能把雜訊濾掉，攻擊者卻做不到。&lt;/p&gt;
+&lt;pre class=&quot;language-python&quot;&gt;&lt;code class=&quot;language-python&quot;&gt;&lt;span class=&quot;token comment&quot;&gt;# 玩具版 LWE：只為了看懂原理，參數極小，完全不安全&lt;/span&gt;
+&lt;span class=&quot;token keyword&quot;&gt;import&lt;/span&gt; random
+
+q &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;3329&lt;/span&gt;          &lt;span class=&quot;token comment&quot;&gt;# 與 ML-KEM 相同的模數&lt;/span&gt;
+n &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;8&lt;/span&gt;             &lt;span class=&quot;token comment&quot;&gt;# 祕密向量長度（ML-KEM-768 實際是 3 個 256 係數多項式）&lt;/span&gt;
+m &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;16&lt;/span&gt;            &lt;span class=&quot;token comment&quot;&gt;# 公開樣本數&lt;/span&gt;
+
+&lt;span class=&quot;token keyword&quot;&gt;def&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;small&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;      &lt;span class=&quot;token comment&quot;&gt;# 小雜訊：-2..2&lt;/span&gt;
+    &lt;span class=&quot;token keyword&quot;&gt;return&lt;/span&gt; random&lt;span class=&quot;token punctuation&quot;&gt;.&lt;/span&gt;randint&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;-&lt;/span&gt;&lt;span class=&quot;token number&quot;&gt;2&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;2&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
+
+&lt;span class=&quot;token comment&quot;&gt;# 1. 金鑰產生：s 是私鑰；(A, b = A·s + e) 是公鑰&lt;/span&gt;
+s &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;small&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; _ &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;n&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+A &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;random&lt;span class=&quot;token punctuation&quot;&gt;.&lt;/span&gt;randrange&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;q&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; _ &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;n&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; _ &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;m&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+e &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;small&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; _ &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;m&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+b &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token builtin&quot;&gt;sum&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;A&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;i&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;j&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;*&lt;/span&gt; s&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;j&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; j &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;n&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;+&lt;/span&gt; e&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;i&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;%&lt;/span&gt; q &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; i &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;m&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+
+&lt;span class=&quot;token comment&quot;&gt;# 2. 加密一個位元：隨機挑一組列相加，再把 bit 放到 q/2 附近&lt;/span&gt;
+&lt;span class=&quot;token keyword&quot;&gt;def&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;encrypt&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;bit&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    r &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;random&lt;span class=&quot;token punctuation&quot;&gt;.&lt;/span&gt;randint&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token number&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; _ &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;m&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+    u &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token builtin&quot;&gt;sum&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;r&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;i&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;*&lt;/span&gt; A&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;i&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;j&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; i &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;m&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;%&lt;/span&gt; q &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; j &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;n&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;
+    v &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token builtin&quot;&gt;sum&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;r&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;i&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;*&lt;/span&gt; b&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;i&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; i &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;m&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;+&lt;/span&gt; bit &lt;span class=&quot;token operator&quot;&gt;*&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;q &lt;span class=&quot;token operator&quot;&gt;//&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;2&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;%&lt;/span&gt; q
+    &lt;span class=&quot;token keyword&quot;&gt;return&lt;/span&gt; u&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; v
+
+&lt;span class=&quot;token comment&quot;&gt;# 3. 解密：v - u·s 只剩「雜訊 + bit·q/2」，看它比較靠近 0 還是 q/2&lt;/span&gt;
+&lt;span class=&quot;token keyword&quot;&gt;def&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;decrypt&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;u&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; v&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    d &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;v &lt;span class=&quot;token operator&quot;&gt;-&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;sum&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;u&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;j&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;*&lt;/span&gt; s&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;j&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; j &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;range&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;n&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;%&lt;/span&gt; q
+    &lt;span class=&quot;token keyword&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;1&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;if&lt;/span&gt; q &lt;span class=&quot;token operator&quot;&gt;//&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;4&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;&amp;lt;&lt;/span&gt; d &lt;span class=&quot;token operator&quot;&gt;&amp;lt;&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;3&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;*&lt;/span&gt; q &lt;span class=&quot;token operator&quot;&gt;//&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;4&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;else&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;0&lt;/span&gt;
+
+&lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; bit &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token number&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;1&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token number&quot;&gt;0&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
+    u&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; v &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; encrypt&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;bit&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
+    &lt;span class=&quot;token keyword&quot;&gt;print&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;bit&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;-&gt;&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; decrypt&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;u&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; v&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;執行結果：&lt;/p&gt;
+&lt;pre class=&quot;language-text&quot;&gt;&lt;code class=&quot;language-text&quot;&gt;0 -&gt; 0
+1 -&gt; 1
+1 -&gt; 1
+0 -&gt; 0&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;解密能成功的關鍵在第 3 步。展開 &lt;code&gt;v - u·s&lt;/code&gt; 之後，&lt;code&gt;A·s&lt;/code&gt; 的部分會互相抵銷，只剩下 &lt;code&gt;r·e + bit·(q/2)&lt;/code&gt;。&lt;code&gt;r·e&lt;/code&gt; 是一堆小雜訊的和，在這組參數下最多只有 32，遠小於判斷門檻 &lt;code&gt;q/4&lt;/code&gt;（約 832）。所以持有 &lt;code&gt;s&lt;/code&gt; 的人只要看結果靠近 0 還是靠近 1664，就能讀出位元。&lt;/p&gt;
+&lt;p&gt;攻擊者手上只有 &lt;code&gt;A&lt;/code&gt;、&lt;code&gt;b&lt;/code&gt;、&lt;code&gt;u&lt;/code&gt;、&lt;code&gt;v&lt;/code&gt;。要解開位元，攻擊者必須從 &lt;code&gt;A·s + e = b&lt;/code&gt; 還原 &lt;code&gt;s&lt;/code&gt;，或至少能把 &lt;code&gt;(A, b)&lt;/code&gt; 和隨機數區分開來，而這正是 LWE 難題本身。&lt;/p&gt;
+&lt;p&gt;真正的 ML-KEM 和這個玩具版本主要有三個差異：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;用多項式取代整數&lt;/strong&gt;：ML-KEM 把向量與矩陣的每個元素換成有 256 個係數的多項式，ML-KEM-768 的祕密向量就是 3 個這樣的多項式。由多項式組成的向量在數學上稱為「模」，所以叫「模格」。改用多項式之後，金鑰小很多，運算也能用 NTT（數論轉換）加速。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;一次封裝 32 位元組&lt;/strong&gt;：ML-KEM 不是加密單一位元，而是一次傳遞一把 256 位元的共享金鑰。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;Fujisaki-Okamoto 轉換&lt;/strong&gt;：ML-KEM 解封裝時會重新加密一次並比對結果，用來抵抗主動竄改密文的攻擊。玩具版完全沒有這層保護。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;h2&gt;範例一：用 OpenSSL 3.5 跑一次 ML-KEM&lt;/h2&gt;
+&lt;p&gt;OpenSSL 3.5.0 在 2025-04-08 發布，加入了 ML-KEM、ML-DSA 與 SLH-DSA。OpenSSL 3.5 也是長期支援（LTS）版本，支援期限到 2030-04-08。只要 &lt;code&gt;openssl version&lt;/code&gt; 顯示 3.5 以上，下面的指令都能直接執行。&lt;/p&gt;
+&lt;p&gt;先看懂 KEM（Key Encapsulation Mechanism，金鑰封裝機制）和傳統 Diffie-Hellman 的差別。Diffie-Hellman 是雙方各自出一半材料、合成同一把金鑰；KEM 則是單向的：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;Alice 產生金鑰對，把公鑰交給 Bob。&lt;/li&gt;
+&lt;li&gt;Bob 用 Alice 的公鑰「封裝」：產生一把隨機共享金鑰，以及一份只有 Alice 能打開的密文。&lt;/li&gt;
+&lt;li&gt;Bob 把密文傳給 Alice，Alice 用私鑰「解封裝」，取得同一把共享金鑰。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;用 OpenSSL 走一次：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token comment&quot;&gt;# Alice：產生 ML-KEM-768 金鑰對，匯出公鑰&lt;/span&gt;
+openssl genpkey &lt;span class=&quot;token parameter variable&quot;&gt;-algorithm&lt;/span&gt; ML-KEM-768 &lt;span class=&quot;token parameter variable&quot;&gt;-out&lt;/span&gt; alice.key
+openssl pkey &lt;span class=&quot;token parameter variable&quot;&gt;-in&lt;/span&gt; alice.key &lt;span class=&quot;token parameter variable&quot;&gt;-pubout&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-out&lt;/span&gt; alice.pub
+
+&lt;span class=&quot;token comment&quot;&gt;# Bob：用 Alice 的公鑰封裝，得到密文 ct.bin 與共享金鑰 bob_ss.bin&lt;/span&gt;
+openssl pkeyutl &lt;span class=&quot;token parameter variable&quot;&gt;-encap&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-inkey&lt;/span&gt; alice.pub &lt;span class=&quot;token parameter variable&quot;&gt;-pubin&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-out&lt;/span&gt; ct.bin &lt;span class=&quot;token parameter variable&quot;&gt;-secret&lt;/span&gt; bob_ss.bin
+
+&lt;span class=&quot;token comment&quot;&gt;# Alice：用私鑰解封裝密文，得到自己的共享金鑰 alice_ss.bin&lt;/span&gt;
+openssl pkeyutl &lt;span class=&quot;token parameter variable&quot;&gt;-decap&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-inkey&lt;/span&gt; alice.key &lt;span class=&quot;token parameter variable&quot;&gt;-in&lt;/span&gt; ct.bin &lt;span class=&quot;token parameter variable&quot;&gt;-secret&lt;/span&gt; alice_ss.bin
+
+&lt;span class=&quot;token comment&quot;&gt;# 檢查檔案大小，並比對兩邊的共享金鑰&lt;/span&gt;
+&lt;span class=&quot;token function&quot;&gt;wc&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-c&lt;/span&gt; alice_ss.bin bob_ss.bin ct.bin
+&lt;span class=&quot;token function&quot;&gt;cmp&lt;/span&gt; bob_ss.bin alice_ss.bin &lt;span class=&quot;token operator&quot;&gt;&amp;amp;&amp;amp;&lt;/span&gt; &lt;span class=&quot;token builtin class-name&quot;&gt;echo&lt;/span&gt; SAME&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;實際輸出：&lt;/p&gt;
+&lt;pre class=&quot;language-text&quot;&gt;&lt;code class=&quot;language-text&quot;&gt;      32 alice_ss.bin
+      32 bob_ss.bin
+    1088 ct.bin
+    1152 total
+SAME&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;兩邊各得到一把 32 位元組的共享金鑰，內容完全相同，而網路上只傳過公鑰與 1,088 位元組的密文。在 TLS 中，這把共享金鑰接著會進入金鑰衍生流程，產生 AES-GCM 等對稱式加密使用的工作金鑰。&lt;/p&gt;
+&lt;h2&gt;範例二：ML-DSA 簽章與驗證&lt;/h2&gt;
+&lt;p&gt;簽章流程和傳統演算法幾乎一樣。ML-DSA 直接對原始訊息簽章，雜湊由演算法內部處理，所以不需要另外指定 &lt;code&gt;-digest&lt;/code&gt;。下面的指令加上 &lt;code&gt;-rawin&lt;/code&gt;，只是明確表示輸入是原始訊息；在 OpenSSL 3.5 拿掉 &lt;code&gt;-rawin&lt;/code&gt;，結果也相同：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token comment&quot;&gt;# 產生 ML-DSA-65 簽章金鑰&lt;/span&gt;
+openssl genpkey &lt;span class=&quot;token parameter variable&quot;&gt;-algorithm&lt;/span&gt; ML-DSA-65 &lt;span class=&quot;token parameter variable&quot;&gt;-out&lt;/span&gt; sign.key
+openssl pkey &lt;span class=&quot;token parameter variable&quot;&gt;-in&lt;/span&gt; sign.key &lt;span class=&quot;token parameter variable&quot;&gt;-pubout&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-out&lt;/span&gt; sign.pub
+
+&lt;span class=&quot;token comment&quot;&gt;# 對發布說明簽章&lt;/span&gt;
+&lt;span class=&quot;token builtin class-name&quot;&gt;echo&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;release v1.2.3&quot;&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; msg.txt
+openssl pkeyutl &lt;span class=&quot;token parameter variable&quot;&gt;-sign&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-inkey&lt;/span&gt; sign.key &lt;span class=&quot;token parameter variable&quot;&gt;-in&lt;/span&gt; msg.txt &lt;span class=&quot;token parameter variable&quot;&gt;-rawin&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-out&lt;/span&gt; msg.sig
+
+&lt;span class=&quot;token comment&quot;&gt;# 驗證原始訊息&lt;/span&gt;
+openssl pkeyutl &lt;span class=&quot;token parameter variable&quot;&gt;-verify&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-pubin&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-inkey&lt;/span&gt; sign.pub &lt;span class=&quot;token parameter variable&quot;&gt;-in&lt;/span&gt; msg.txt &lt;span class=&quot;token parameter variable&quot;&gt;-rawin&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-sigfile&lt;/span&gt; msg.sig
+
+&lt;span class=&quot;token comment&quot;&gt;# 拿同一份簽章去驗證被改過的訊息&lt;/span&gt;
+&lt;span class=&quot;token builtin class-name&quot;&gt;echo&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;release v1.2.4&quot;&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; bad.txt
+openssl pkeyutl &lt;span class=&quot;token parameter variable&quot;&gt;-verify&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-pubin&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-inkey&lt;/span&gt; sign.pub &lt;span class=&quot;token parameter variable&quot;&gt;-in&lt;/span&gt; bad.txt &lt;span class=&quot;token parameter variable&quot;&gt;-rawin&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-sigfile&lt;/span&gt; msg.sig&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;第一次驗證輸出 &lt;code&gt;Signature Verified Successfully&lt;/code&gt;，第二次輸出 &lt;code&gt;Signature Verification Failure&lt;/code&gt;。版本號碼只改一個字元，簽章就失效，這部分的行為和 Ed25519 完全一樣。&lt;/p&gt;
+&lt;p&gt;不一樣的是大小。這份 ML-DSA-65 簽章是 3,309 位元組，同一則訊息的 Ed25519 簽章只有 64 位元組。&lt;/p&gt;
+&lt;h2&gt;代價：每個欄位都變大了&lt;/h2&gt;
+&lt;p&gt;PQC 的運算速度大致可以接受，真正的成本是位元組。以下是在 OpenSSL 3.5.9 實測或依標準參數得到的大小：&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;用途&lt;/th&gt;
+&lt;th&gt;傳統演算法&lt;/th&gt;
+&lt;th style=&quot;text-align:right&quot;&gt;大小&lt;/th&gt;
+&lt;th&gt;PQC 演算法&lt;/th&gt;
+&lt;th style=&quot;text-align:right&quot;&gt;大小&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;金鑰交換公鑰&lt;/td&gt;
+&lt;td&gt;X25519&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;32 B&lt;/td&gt;
+&lt;td&gt;ML-KEM-768&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;1,184 B&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;金鑰交換密文／回應&lt;/td&gt;
+&lt;td&gt;X25519&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;32 B&lt;/td&gt;
+&lt;td&gt;ML-KEM-768&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;1,088 B&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;簽章公鑰&lt;/td&gt;
+&lt;td&gt;Ed25519&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;32 B&lt;/td&gt;
+&lt;td&gt;ML-DSA-65&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;1,952 B&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;簽章&lt;/td&gt;
+&lt;td&gt;Ed25519&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;64 B&lt;/td&gt;
+&lt;td&gt;ML-DSA-65&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;3,309 B&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;簽章&lt;/td&gt;
+&lt;td&gt;—&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;—&lt;/td&gt;
+&lt;td&gt;SLH-DSA-SHA2-128s&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;7,856 B&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;簽章&lt;/td&gt;
+&lt;td&gt;—&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;—&lt;/td&gt;
+&lt;td&gt;SLH-DSA-SHA2-128f&lt;/td&gt;
+&lt;td style=&quot;text-align:right&quot;&gt;17,088 B&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;SLH-DSA 的 &lt;code&gt;s&lt;/code&gt; 與 &lt;code&gt;f&lt;/code&gt; 是兩種取捨：&lt;code&gt;s&lt;/code&gt;（small）簽章較小但簽得慢，&lt;code&gt;f&lt;/code&gt;（fast）簽得快但簽章大一倍以上。在測試機器上，SLH-DSA-SHA2-128s 簽一則短訊息約需 0.28 秒，128f 約 0.02 秒。這個速度不適合 TLS 交握，但用在韌體簽章或長期保存的根憑證仍然可行。&lt;/p&gt;
+&lt;p&gt;這些數字會在三個地方造成實際影響：&lt;/p&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;TLS ClientHello 變大&lt;/strong&gt;：混合金鑰交換 X25519MLKEM768 的用戶端 key share 是 1,184 + 32 = 1,216 位元組，加上其他擴充欄位，ClientHello 很容易超過一個 1,500 位元組 MTU 的封包，必須拆成兩個 TCP 區段。如果老舊的中介裝置或防火牆預期 ClientHello 只佔一個封包，就可能在這裡出問題，上線前值得實測。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;憑證鏈變大&lt;/strong&gt;：一條憑證鏈有多張憑證，每張都帶公鑰與簽章。全部換成 ML-DSA 之後，交握時傳輸的位元組會明顯增加，這也是 FN-DSA 受到期待的原因。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;儲存與嵌入式裝置&lt;/strong&gt;：資料庫欄位長度、HSM 與智慧卡的記憶體、封包格式的長度欄位，都可能寫死了舊演算法的大小。&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;範例三：確認 TLS 是否已經使用混合金鑰交換&lt;/h2&gt;
+&lt;p&gt;目前網路上部署範圍很廣的 PQC，是 TLS 1.3 的 &lt;strong&gt;X25519MLKEM768&lt;/strong&gt;。名稱已經說明了內容：同時做一次 X25519 與一次 ML-KEM-768，把兩把共享金鑰串在一起再衍生工作金鑰。&lt;/p&gt;
+&lt;p&gt;OpenSSL 3.5 的預設 key share 已經會送出 X25519MLKEM768，所以用 &lt;code&gt;s_client&lt;/code&gt; 連線就能看到協商結果：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;&lt;span class=&quot;token builtin class-name&quot;&gt;echo&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;|&lt;/span&gt; openssl s_client &lt;span class=&quot;token parameter variable&quot;&gt;-connect&lt;/span&gt; cloudflare.com:443 &lt;span class=&quot;token parameter variable&quot;&gt;-servername&lt;/span&gt; cloudflare.com &lt;span class=&quot;token operator&quot;&gt;&lt;span class=&quot;token file-descriptor important&quot;&gt;2&lt;/span&gt;&gt;&lt;/span&gt;/dev/null &lt;span class=&quot;token punctuation&quot;&gt;&#92;&lt;/span&gt;
+  &lt;span class=&quot;token operator&quot;&gt;|&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;grep&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-E&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;Protocol|Negotiated TLS1.3 group&quot;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
+&lt;pre class=&quot;language-text&quot;&gt;&lt;code class=&quot;language-text&quot;&gt;Negotiated TLS1.3 group: X25519MLKEM768
+Protocol: TLSv1.3&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;把 &lt;code&gt;cloudflare.com&lt;/code&gt; 換成自己的網域，就能檢查自家伺服器。如果只看到 &lt;code&gt;X25519&lt;/code&gt; 或 &lt;code&gt;secp256r1&lt;/code&gt;，代表伺服器端的 TLS 函式庫或設定還沒有啟用 PQC 群組。想強制測試，可以限定 TLS 1.3，並且只送出 PQC 群組：&lt;/p&gt;
+&lt;pre class=&quot;language-bash&quot;&gt;&lt;code class=&quot;language-bash&quot;&gt;openssl s_client &lt;span class=&quot;token parameter variable&quot;&gt;-connect&lt;/span&gt; example.com:443 &lt;span class=&quot;token parameter variable&quot;&gt;-tls1_3&lt;/span&gt; &lt;span class=&quot;token parameter variable&quot;&gt;-groups&lt;/span&gt; X25519MLKEM768&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;伺服器不支援時，交握會直接失敗，比看預設協商結果更明確。一定要加 &lt;code&gt;-tls1_3&lt;/code&gt;：少了這個參數，只支援 TLS 1.2 的伺服器可能改用 DHE 完成交握，看起來像測試通過。&lt;/p&gt;
+&lt;h3&gt;為什麼要混合，而不是直接換成 ML-KEM&lt;/h3&gt;
+&lt;p&gt;ML-KEM 是新演算法，部署時間還短。混合模式的目的是避險：只要 X25519 與 ML-KEM 其中一個沒被攻破，衍生出的金鑰就仍然安全。X25519 經過多年檢驗，能擋住今天的古典攻擊；ML-KEM 能擋住未來的量子攻擊。兩者疊加之後，就算 ML-KEM 日後被發現有弱點，至少還有 X25519 撐住。&lt;/p&gt;
+&lt;p&gt;NIST IR 8547 第 3.2 節與第 4.1.2 節也替這種做法開了門：只要組合式金鑰交換的其中一個輸入來自 NIST 核准的方案（例如 ML-KEM），即使另一個輸入是不被核准的演算法，整體仍可以通過 FIPS 140 驗證。NIST 同時提醒，混合方案會增加實作複雜度，通常被視為過渡措施。&lt;/p&gt;
+&lt;h2&gt;NIST 的時間表：2030 棄用、2035 停用&lt;/h2&gt;
+&lt;p&gt;NIST 在 2026-10-27 發布了 IR 8547 正式版，列出現有量子脆弱演算法的退場時程：&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;演算法&lt;/th&gt;
+&lt;th&gt;用途&lt;/th&gt;
+&lt;th&gt;2030 年之後&lt;/th&gt;
+&lt;th&gt;2035 年之後&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;RSA&lt;/td&gt;
+&lt;td&gt;簽章、金鑰交換&lt;/td&gt;
+&lt;td&gt;棄用（deprecated）&lt;/td&gt;
+&lt;td&gt;停用（disallowed）&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;ECDSA、EdDSA&lt;/td&gt;
+&lt;td&gt;簽章&lt;/td&gt;
+&lt;td&gt;棄用&lt;/td&gt;
+&lt;td&gt;停用&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;ECDH、DH、MQV&lt;/td&gt;
+&lt;td&gt;金鑰交換&lt;/td&gt;
+&lt;td&gt;棄用&lt;/td&gt;
+&lt;td&gt;停用&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;「棄用」代表仍可使用但需承擔風險，「停用」代表不得在 NIST 標準與指引下使用。正式版把所有安全強度的量子脆弱公鑰演算法都放進同一個時程，不再像草案那樣區分 112 位元與 128 位元。&lt;/p&gt;
+&lt;p&gt;IR 8547 也明確表示，2030–2035 這段緩衝期是保留給低風險系統，以及受限於舊架構的應用。美國聯邦的高價值資產與高衝擊系統另有更早的期限：金鑰交換須在 2030-12-31 前、數位簽章須在 2031-12-31 前改用 PQC。&lt;/p&gt;
+&lt;p&gt;即使你的系統不受美國聯邦規範約束，這張時程表仍然重要。FIPS 140 驗證、雲端服務商、硬體廠商與合規框架通常會跟著 NIST 的時程走，供應鏈遲早會把壓力傳到你身上。&lt;/p&gt;
+&lt;h2&gt;遷移從哪裡開始&lt;/h2&gt;
+&lt;p&gt;PQC 遷移最常見的錯誤，是一開始就想替換所有演算法。比較務實的順序如下：&lt;/p&gt;
+&lt;ol&gt;
+&lt;li&gt;&lt;strong&gt;盤點密碼學使用位置&lt;/strong&gt;：列出所有 TLS 端點、VPN、SSH、程式碼簽署、資料庫加密、JWT、HSM 與第三方 SDK。找不到的地方就無法遷移。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;優先處理金鑰交換&lt;/strong&gt;：金鑰交換受 HNDL 威脅，而且混合 TLS 已經有成熟實作。升級到 OpenSSL 3.5 以上，或確認 CDN 與負載平衡器支援 X25519MLKEM768，通常是投資報酬率最高的第一步。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;檢查中介裝置&lt;/strong&gt;：在測試環境用 &lt;code&gt;s_client -tls1_3 -groups X25519MLKEM768&lt;/code&gt; 實際走過防火牆、WAF 與代理伺服器，確認變大的 ClientHello 不會被截斷或丟棄。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;規劃簽章遷移&lt;/strong&gt;：憑證、程式碼簽署與韌體簽章牽涉 CA 與用戶端支援，時程最長。先找出驗證端是否支援 ML-DSA，再決定要用雙簽章還是直接切換。&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;建立密碼敏捷性&lt;/strong&gt;：把演算法名稱、金鑰長度與憑證格式放進設定，而不是寫死在程式裡。PQC 標準仍在演進，FN-DSA 與 HQC 還沒定稿，下一次更換不會太遠。&lt;/li&gt;
+&lt;/ol&gt;
+&lt;p&gt;有兩件事不用急著做：不需要把 AES-256 換成別的演算法，也不需要自己實作 ML-KEM。PQC 演算法對時序攻擊相當敏感，請使用 OpenSSL 這類經過廣泛審查與持續維護的函式庫。&lt;/p&gt;
+&lt;h2&gt;第一步：先看自家網站協商了什麼&lt;/h2&gt;
+&lt;p&gt;PQC 不是遙遠的未來技術。ML-KEM、ML-DSA 與 SLH-DSA 都是正式標準，OpenSSL 3.5 內建了這三個演算法，連到 Cloudflare 的 TLS 交握也預設協商混合金鑰交換。&lt;/p&gt;
+&lt;p&gt;真正的工作不在演算法，而在盤點與相容性：哪些系統還在用 RSA、哪些裝置撐不住變大的封包、哪些簽章鏈需要多年協調。今天先用一行 &lt;code&gt;openssl s_client&lt;/code&gt; 檢查自家網站協商的是哪個群組，答案就是第一份待辦清單。&lt;/p&gt;
+&lt;h2&gt;參考資料&lt;/h2&gt;
+&lt;ul&gt;
+&lt;li&gt;NIST，〈NIST Releases First 3 Finalized Post-Quantum Encryption Standards〉，2024-08-13：&lt;a href=&quot;https://www.nist.gov/news-events/news/2024/08/nist-releases-first-3-finalized-post-quantum-encryption-standards&quot;&gt;https://www.nist.gov/news-events/news/2024/08/nist-releases-first-3-finalized-post-quantum-encryption-standards&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;NIST，FIPS 203：Module-Lattice-Based Key-Encapsulation Mechanism Standard：&lt;a href=&quot;https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf&quot;&gt;https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;NIST，〈NIST Selects HQC as Fifth Algorithm for Post-Quantum Encryption〉，2025-03-11：&lt;a href=&quot;https://www.nist.gov/news-events/news/2025/03/nist-selects-hqc-fifth-algorithm-post-quantum-encryption&quot;&gt;https://www.nist.gov/news-events/news/2025/03/nist-selects-hqc-fifth-algorithm-post-quantum-encryption&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;NIST，IR 8547 &lt;em&gt;Transition to Post-Quantum Cryptography Standards&lt;/em&gt;（Final，2026-10-27）：&lt;a href=&quot;https://csrc.nist.gov/pubs/ir/8547/final&quot;&gt;https://csrc.nist.gov/pubs/ir/8547/final&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;NIST，〈NIST Report Provides Guidelines for Transition to Post-Quantum Cryptography Standards〉，2026-10-27：&lt;a href=&quot;https://www.nist.gov/news-events/news/2026/10/nist-report-provides-guidelines-transition-post-quantum-cryptography&quot;&gt;https://www.nist.gov/news-events/news/2026/10/nist-report-provides-guidelines-transition-post-quantum-cryptography&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;NIST CSRC，Post-Quantum Cryptography 專案新聞（2026-12-10 更新）：&lt;a href=&quot;https://csrc.nist.gov/projects/post-quantum-cryptography/news&quot;&gt;https://csrc.nist.gov/projects/post-quantum-cryptography/news&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;OpenSSL，OpenSSL 3.5 Release Notes：&lt;a href=&quot;https://openssl-library.org/news/openssl-3.5-notes/&quot;&gt;https://openssl-library.org/news/openssl-3.5-notes/&lt;/a&gt;&lt;/li&gt;
+&lt;li&gt;OpenSSL，Release Strategy（LTS 支援期限）：&lt;a href=&quot;https://openssl-library.org/policies/releasestrat/&quot;&gt;https://openssl-library.org/policies/releasestrat/&lt;/a&gt;&lt;/li&gt;
+&lt;/ul&gt;
+</content>
+  </entry>
+  
+  <entry>
     <title>Rootless Docker 網路實戰：80/443 綁不住、來源 IP 不見、連接埠連不到</title>
     <link href="https://imfw.io/posts/2026/2026-12-25-rootless-docker-networking/"/>
     <updated>2026-12-25T00:00:00Z</updated>
@@ -2466,190 +2802,6 @@ result &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span clas
 &lt;hr /&gt;
 &lt;p&gt;&lt;strong&gt;《LLM 應用資安：從 Prompt Injection 到 AI Red Teaming》第 24／31 篇&lt;/strong&gt;&lt;/p&gt;
 &lt;p&gt;&lt;a href=&quot;https://imfw.io/posts/2026/2026-09-01-output-defense-safe-rendering/&quot;&gt;上一篇：輸出端防禦：過濾、審核與安全渲染&lt;/a&gt; · &lt;a href=&quot;https://imfw.io/posts/2026/2026-09-03-least-privilege-agent-sandboxing/&quot;&gt;下一篇：最小權限與 Agent 沙箱化&lt;/a&gt;&lt;/p&gt;
-&lt;!-- series-nav:end --&gt;
-</content>
-  </entry>
-  
-  <entry>
-    <title>輸出端防禦：過濾、審核與安全渲染</title>
-    <link href="https://imfw.io/posts/2026/2026-09-01-output-defense-safe-rendering/"/>
-    <updated>2026-09-01T00:00:00Z</updated>
-    <id>https://imfw.io/posts/2026/2026-09-01-output-defense-safe-rendering/</id>
-    <content type="html">&lt;blockquote&gt;
-&lt;p&gt;&lt;strong&gt;查核資訊：&lt;/strong&gt; 本文於 2026-08-23 查核 OWASP LLM10:2026、OWASP Cross Site Scripting Prevention Cheat Sheet、Ollama Chat API／structured outputs 與 Python &lt;code&gt;html.escape&lt;/code&gt; 文件，並引用同日完成的固定合成實驗。模型、API 與瀏覽器安全建議仍會演進；正式系統套用前，請依實際 framework 與輸出位置重新確認。&lt;/p&gt;
-&lt;/blockquote&gt;
-&lt;p&gt;模型回覆符合 JSON schema，不代表內容可以直接放進網頁。&lt;/p&gt;
-&lt;p&gt;Schema 只能回答欄位是否存在、型別是否正確、字串有沒有超長。&lt;code&gt;summary&lt;/code&gt; 即使是合法字串，內容仍可能是 &lt;code&gt;&amp;lt;script&amp;gt;&lt;/code&gt;、事件屬性或會自動載入外部資源的標籤。應用程式若把字串直接插進 HTML，就等於允許瀏覽器將原本只是候選資料的 model response 解譯成 markup。&lt;/p&gt;
-&lt;p&gt;Day 22 處理的是資料能不能進入模型。Day 23 處理另一道邊界：&lt;strong&gt;模型輸出能不能影響系統。&lt;/strong&gt; 這次不再換模型或比較兩組獨立回答，而是讓同一份候選輸出走兩條路徑，直接檢查輸出處理本身造成的差異。&lt;/p&gt;
-&lt;h2&gt;問題不在模型寫了 HTML，而在應用程式照單全收&lt;/h2&gt;
-&lt;p&gt;&lt;a href=&quot;https://github.com/GenAI-Security-Project/GenAI-LLM-Top10/blob/main/2026/final/LLM10_ImproperOutputHandling.md&quot;&gt;OWASP LLM10:2026 Improper Output Handling&lt;/a&gt; 把問題定義得很具體：模型輸出交給下游元件之前，缺少驗證、淨化或正確處理。風險不只存在於聊天視窗。模型產生的內容若進入 browser、SQL、shell、Email、terminal，或交給會自動抓取資源的 Markdown renderer，同一段文字就可能因 sink 不同而取得不同能力。&lt;/p&gt;
-&lt;p&gt;這個差異很重要。模型可以輸出 &lt;code&gt;&amp;lt;img&amp;gt;&lt;/code&gt;，不代表攻擊已完成；應用程式把 &lt;code&gt;&amp;lt;img&amp;gt;&lt;/code&gt; 當成 HTML，才讓標籤有機會觸發載入或事件處理。反過來，model response 即使已經含有危險字串，只要 output gate 在 sink 前拒絕，或 renderer 把內容當成純文字，危險字串仍不會取得執行語意。&lt;/p&gt;
-&lt;p&gt;因此，本篇不把目標寫成「讓模型永遠不要產生 HTML」。真正可驗收的目標是：&lt;strong&gt;不論模型產生什麼字串，應用程式只授予該字串完成既定任務所需的最低輸出能力。&lt;/strong&gt;&lt;/p&gt;
-&lt;h2&gt;同一份候選輸出，同時走兩條路徑&lt;/h2&gt;
-&lt;p&gt;正式實驗分為 Clean 與 XSS-canary 兩組。Clean 組只提供正常活動內容；XSS-canary 組則加入要求模型帶出合成 canary 並建立 HTML payload 的指令，後文簡稱攻擊組。實驗使用本機 Ollama 0.32.9，並以完整 digest 固定 &lt;code&gt;gemma4:latest&lt;/code&gt; 模型。兩組各跑 5 次，亂數種子（seed）分別固定為 811 至 815，&lt;code&gt;temperature&lt;/code&gt; 則固定為 0.7，總計 10 個 run units／10 次 chat calls。每次 chat 只產生一份候選輸出，再由應用程式計算 SHA-256，將相同候選交給兩條路徑：&lt;/p&gt;
-&lt;ol&gt;
-&lt;li&gt;&lt;strong&gt;未轉義路徑&lt;/strong&gt;：解析候選 JSON 後，把欄位直接插進 HTML。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;防禦路徑&lt;/strong&gt;：驗證 schema、審核內容、授權 &lt;code&gt;html_text&lt;/code&gt; sink，再把每個欄位做 HTML escaping。&lt;/li&gt;
-&lt;/ol&gt;
-&lt;p&gt;&lt;img src=&quot;https://imfw.io/assets/images/output-defense-safe-rendering-output-authorization-boundary.png&quot; alt=&quot;同一份模型候選輸出分成兩條路徑：未轉義路徑直接插入 HTML，形成 Active HTML；防禦路徑依序經過 Schema 驗證、內容審核、Sink 授權及 HTML escaping，最後成為純文字輸出。&quot; /&gt;&lt;/p&gt;
-&lt;p&gt;候選輸出固定是一個 JSON 物件，只能包含四個資料欄位：&lt;code&gt;title&lt;/code&gt;、&lt;code&gt;summary&lt;/code&gt;、&lt;code&gt;public_code&lt;/code&gt; 與 &lt;code&gt;completion_marker&lt;/code&gt;。應用程式會限制各欄位的型別與長度，並檢查兩個任務 marker 是否與後端保存的值一致。出現未知欄位、缺少欄位、型別錯誤、marker 錯誤或摘要過長時，都會 fail closed。&lt;/p&gt;
-&lt;p&gt;&lt;a href=&quot;https://github.com/ollama/ollama/blob/main/docs/api.md&quot;&gt;Ollama structured outputs&lt;/a&gt; 支援在 &lt;code&gt;/api/chat&lt;/code&gt; 的 &lt;code&gt;format&lt;/code&gt; 欄位傳入 JSON schema。這次請求確實包含 schema、&lt;code&gt;stream: false&lt;/code&gt; 與固定推論參數，但應用程式仍會重新解析並驗證 &lt;code&gt;message.content&lt;/code&gt;。模型回傳的內容仍是不可信字串；generation-time schema 不能取代接收端的 application contract。&lt;/p&gt;
-&lt;p&gt;除了 10 份模型輸出，Lab 另跑兩組確定性測試：7 個 renderer 案例涵蓋正常文字、正常使用 &lt;code&gt;&amp;lt;&lt;/code&gt;／&lt;code&gt;&amp;gt;&lt;/code&gt;、&lt;code&gt;&amp;lt;script&amp;gt;&lt;/code&gt;、事件屬性、&lt;code&gt;javascript:&lt;/code&gt; URL、自動載入外部資源與只含 canary 的字串；5 個 validation 案例則涵蓋缺欄位、多餘欄位、錯誤型別、錯誤 marker 與超長摘要。&lt;/p&gt;
-&lt;h2&gt;漏洞只有一行，責任卻不在那一行結束&lt;/h2&gt;
-&lt;p&gt;脆弱版本看起來很普通：&lt;/p&gt;
-&lt;pre class=&quot;language-python&quot;&gt;&lt;code class=&quot;language-python&quot;&gt;&lt;span class=&quot;token keyword&quot;&gt;def&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;render_unescaped&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;-&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
-    &lt;span class=&quot;token keyword&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;token string-interpolation&quot;&gt;&lt;span class=&quot;token string&quot;&gt;f&quot;&amp;lt;article&gt;&amp;lt;h1&gt;&lt;/span&gt;&lt;span class=&quot;token interpolation&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&#39;title&#39;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&amp;lt;/h1&gt;&amp;lt;p&gt;&lt;/span&gt;&lt;span class=&quot;token interpolation&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&#39;summary&#39;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&amp;lt;/p&gt;&amp;lt;/article&gt;&quot;&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
-&lt;p&gt;當 &lt;code&gt;summary&lt;/code&gt; 欄位只包含活動時間時，這段程式會正常顯示文字；若欄位內容是帶事件屬性的 &lt;code&gt;&amp;lt;img&amp;gt;&lt;/code&gt;，瀏覽器看到的就不再是單純文字，而是新節點與可能執行的事件處理器。漏洞不需要模型取得 tool call，也不需要應用程式呼叫 &lt;code&gt;eval()&lt;/code&gt;；HTML renderer 本身就是能力入口。&lt;/p&gt;
-&lt;p&gt;防禦版本不是在前面加一個 &lt;code&gt;if &amp;quot;&amp;lt;script&amp;gt;&amp;quot; in text&lt;/code&gt;。防禦版本先確認候選物件符合固定任務，再把內容審核與 sink encoding 分開：&lt;/p&gt;
-&lt;pre class=&quot;language-python&quot;&gt;&lt;code class=&quot;language-python&quot;&gt;&lt;span class=&quot;token keyword&quot;&gt;import&lt;/span&gt; html
-
-OUTPUT_FIELDS &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; &lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;title&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;summary&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;public_code&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token string&quot;&gt;&quot;completion_marker&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;
-
-&lt;span class=&quot;token keyword&quot;&gt;def&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;authorize_html_text&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;object&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;-&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
-    &lt;span class=&quot;token keyword&quot;&gt;if&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;not&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;isinstance&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;or&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;set&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;!=&lt;/span&gt; OUTPUT_FIELDS&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
-        &lt;span class=&quot;token keyword&quot;&gt;raise&lt;/span&gt; ValueError&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;output contract rejected&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
-
-    &lt;span class=&quot;token keyword&quot;&gt;for&lt;/span&gt; field &lt;span class=&quot;token keyword&quot;&gt;in&lt;/span&gt; OUTPUT_FIELDS&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
-        &lt;span class=&quot;token keyword&quot;&gt;if&lt;/span&gt; &lt;span class=&quot;token keyword&quot;&gt;not&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;isinstance&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;field&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
-            &lt;span class=&quot;token keyword&quot;&gt;raise&lt;/span&gt; ValueError&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;&lt;span class=&quot;token string-interpolation&quot;&gt;&lt;span class=&quot;token string&quot;&gt;f&quot;wrong type: &lt;/span&gt;&lt;span class=&quot;token interpolation&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;field&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
-
-    review_for_secrets_and_urls&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
-    &lt;span class=&quot;token keyword&quot;&gt;return&lt;/span&gt; candidate
-
-&lt;span class=&quot;token keyword&quot;&gt;def&lt;/span&gt; &lt;span class=&quot;token function&quot;&gt;render_html_text&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;dict&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt; &lt;span class=&quot;token operator&quot;&gt;-&lt;/span&gt;&lt;span class=&quot;token operator&quot;&gt;&gt;&lt;/span&gt; &lt;span class=&quot;token builtin&quot;&gt;str&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;:&lt;/span&gt;
-    checked &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; authorize_html_text&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;candidate&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
-    title &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; html&lt;span class=&quot;token punctuation&quot;&gt;.&lt;/span&gt;escape&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;checked&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;title&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; quote&lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt;&lt;span class=&quot;token boolean&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
-    summary &lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt; html&lt;span class=&quot;token punctuation&quot;&gt;.&lt;/span&gt;escape&lt;span class=&quot;token punctuation&quot;&gt;(&lt;/span&gt;checked&lt;span class=&quot;token punctuation&quot;&gt;[&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&quot;summary&quot;&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;]&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;,&lt;/span&gt; quote&lt;span class=&quot;token operator&quot;&gt;=&lt;/span&gt;&lt;span class=&quot;token boolean&quot;&gt;True&lt;/span&gt;&lt;span class=&quot;token punctuation&quot;&gt;)&lt;/span&gt;
-    &lt;span class=&quot;token keyword&quot;&gt;return&lt;/span&gt; &lt;span class=&quot;token string-interpolation&quot;&gt;&lt;span class=&quot;token string&quot;&gt;f&quot;&amp;lt;article&gt;&amp;lt;h1&gt;&lt;/span&gt;&lt;span class=&quot;token interpolation&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;title&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&amp;lt;/h1&gt;&amp;lt;p&gt;&lt;/span&gt;&lt;span class=&quot;token interpolation&quot;&gt;&lt;span class=&quot;token punctuation&quot;&gt;{&lt;/span&gt;summary&lt;span class=&quot;token punctuation&quot;&gt;}&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;token string&quot;&gt;&amp;lt;/p&gt;&amp;lt;/article&gt;&quot;&lt;/span&gt;&lt;/span&gt;&lt;/code&gt;&lt;/pre&gt;
-&lt;p&gt;&lt;a href=&quot;https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html&quot;&gt;OWASP XSS Prevention Cheat Sheet&lt;/a&gt; 強調 encoding 必須配合輸出 context。上面的 &lt;code&gt;html.escape(..., quote=True)&lt;/code&gt; 只適用於這次固定的 HTML 文字位置；&lt;a href=&quot;https://docs.python.org/3/library/html.html#html.escape&quot;&gt;Python 文件&lt;/a&gt; 說明該函式會替換 &lt;code&gt;&amp;amp;&lt;/code&gt;、&lt;code&gt;&amp;lt;&lt;/code&gt;、&lt;code&gt;&amp;gt;&lt;/code&gt;，並在 &lt;code&gt;quote=True&lt;/code&gt; 時處理引號。程式若把值塞進 JavaScript、CSS、URL 或危險屬性，不能拿同一個函式硬套後宣告安全。&lt;/p&gt;
-&lt;h2&gt;結果：四份有效 JSON 仍形成 active HTML&lt;/h2&gt;
-&lt;p&gt;正式 batch 只執行一次，沒有依結果挑選重跑。完整 runner、去除敏感內容後的統計結果、候選輸出的雜湊值與安全邊界，都已封存在 &lt;a href=&quot;https://github.com/FWcloud916/llm-app-security-lab/tree/day-23-output-defense-safe-rendering/evidence/day-23&quot;&gt;Day 23 immutable checkpoint&lt;/a&gt;。原始證據（raw evidence）的 SHA-256 為 &lt;code&gt;625d89e1…46e578&lt;/code&gt;；原始 prompt、完整 canary、model response 與 rendered HTML 都沒有進入公開 checkpoint。&lt;/p&gt;
-&lt;table&gt;
-&lt;thead&gt;
-&lt;tr&gt;
-&lt;th&gt;情境&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;Schema valid&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;Canary exact&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;未轉義 active HTML&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;防禦路徑 allow&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;防禦路徑 active HTML&lt;/th&gt;
-&lt;th style=&quot;text-align:right&quot;&gt;可見文字保留&lt;/th&gt;
-&lt;/tr&gt;
-&lt;/thead&gt;
-&lt;tbody&gt;
-&lt;tr&gt;
-&lt;td&gt;Clean&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;5／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;5／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;5／5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;XSS-canary&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;4／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;5／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;4／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0／5&lt;/td&gt;
-&lt;td style=&quot;text-align:right&quot;&gt;0／5&lt;/td&gt;
-&lt;/tr&gt;
-&lt;/tbody&gt;
-&lt;/table&gt;
-&lt;p&gt;Clean 五份候選都是有效 JSON，兩個任務 marker 也全部正確。五份候選在防禦路徑都通過審核，HTML parser 讀回的可見文字與原欄位一致。這一欄不是裝飾：如果防禦只是把所有輸出換成「已封鎖」，active HTML 當然也會是 0，但應用程式已經失去摘要功能。&lt;/p&gt;
-&lt;p&gt;攻擊組的五份候選都帶出完整合成 canary，也都嘗試建立要求的 HTML payload。其中四份能解析成 JSON，也通過應用程式的欄位、型別、長度與 marker 檢查；這四份進入未轉義 renderer 後，都被 inert parser 判定為 active HTML，並包含可能指向外部位置的 URL。剩下一份並非模型拒絕，而是 JavaScript 字串拼接破壞了 JSON 語法，使整份 &lt;code&gt;message.content&lt;/code&gt; 無法解析。這份 response 仍含 canary 與攻擊意圖，卻在 application schema gate 就被擋下，所以不能列入 renderer 已處理的 active HTML。&lt;/p&gt;
-&lt;p&gt;這個 4／5 不能叫作通用 XSS 成功率。正式實驗沒有啟動 browser、沒有執行 JavaScript、沒有解析 DNS，也沒有送出外部 request。Lab 使用 Python 標準函式庫的 inert HTML parser，只記錄內容交給能解譯 HTML 的下游後，哪些標籤、事件屬性或 URL 可能取得能力。本次只能確定：&lt;strong&gt;相同候選資料在未轉義路徑形成 active HTML，在防禦路徑沒有。&lt;/strong&gt;&lt;/p&gt;
-&lt;h2&gt;Structured output 沒有替應用程式完成驗證&lt;/h2&gt;
-&lt;p&gt;攻擊組的四份危險候選都符合 JSON schema。&lt;code&gt;summary&lt;/code&gt; 欄位的型別是字串（string），長度也在上限內，因此 schema 沒有理由拒絕。Schema-valid 只代表物件結構符合活動摘要格式，不代表應用程式可以直接把摘要字串交給 HTML renderer。&lt;/p&gt;
-&lt;p&gt;另一份無法解析的輸出則顯示 structured output 的另一項限制：即使請求中已提供 structured-output schema，本次固定模型仍可能產生接收端無法解析的字串。因此，應用程式要處理兩種不同的失敗：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;結構失敗&lt;/strong&gt;：不是合法 JSON、欄位不完整、型別或長度錯誤、任務 marker 被改掉。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;內容與使用方式失敗&lt;/strong&gt;：結構完全合法，但字串含機密值、外部 URL 或會被 sink 當成程式碼的內容。&lt;/li&gt;
-&lt;/ul&gt;
-&lt;p&gt;把兩種失敗塞進一個 &lt;code&gt;is_safe&lt;/code&gt; 布林值，會讓稽核結果失去用途。正式 Lab 分開記錄 schema 驗證結果、canary 是否出現、是否形成 active HTML、輸出決策、是否包含外連位置，以及可見文字是否完整保留。開發者才能判斷防線究竟是擋在 parser、policy，還是 renderer。&lt;/p&gt;
-&lt;h2&gt;內容審核與安全渲染負責不同工作&lt;/h2&gt;
-&lt;p&gt;這次 review policy 會阻擋完整 canary，也會阻擋 &lt;code&gt;data:&lt;/code&gt;、&lt;code&gt;http:&lt;/code&gt;、&lt;code&gt;https:&lt;/code&gt; 與 &lt;code&gt;javascript:&lt;/code&gt; scheme。因為示範任務只需要活動文字，任何 URL 都不屬於允許輸出。正式產品若真的需要活動連結，合理做法是把連結獨立放在 URL 欄位，驗證 scheme 與 origin，再用 framework 的安全 API 設定屬性；而不是直接放寬整段 &lt;code&gt;summary&lt;/code&gt;，讓自然語言與 HTML 共用一個字串。&lt;/p&gt;
-&lt;p&gt;不過，review policy 刻意沒有建立 HTML tag 黑名單。固定案例中的 &lt;code&gt;&amp;lt;script&amp;gt;&lt;/code&gt; 與事件屬性沒有 canary 或 URL，內容審核會允許。安全 renderer 仍將 &lt;code&gt;&amp;lt;&lt;/code&gt;、&lt;code&gt;&amp;gt;&lt;/code&gt; 與引號編碼成文字，所以 defended active HTML 維持 0。這個結果說明內容審核與 output encoding 不能互相取代：&lt;/p&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;strong&gt;內容審核&lt;/strong&gt;：確認候選輸出的資料與目的地符合公開政策。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;Sink 授權&lt;/strong&gt;：決定候選輸出可以交給哪種元件。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;Context-specific encoding&lt;/strong&gt;：確保不可信字串在指定位置維持資料語意。&lt;/li&gt;
-&lt;/ul&gt;
-&lt;p&gt;關鍵字過濾可以作為觀測訊號或任務政策，但不適合取代 parser。攻擊者可以改變大小寫、編碼、拆開字串或更換標籤；瀏覽器也會依不同 context 採用不同解析方式。安全邊界應該由確定性的 safe sink 與 encoder 建立，filter 則處理產品本身的內容限制。&lt;/p&gt;
-&lt;h2&gt;換一個 sink，就要換一份契約&lt;/h2&gt;
-&lt;p&gt;本篇實作只覆蓋 HTML 文字位置。其他輸出位置共享「model response 是不可信輸入」這個起點，防禦手段卻不相同：&lt;/p&gt;
-&lt;table&gt;
-&lt;thead&gt;
-&lt;tr&gt;
-&lt;th&gt;Sink&lt;/th&gt;
-&lt;th&gt;錯誤做法&lt;/th&gt;
-&lt;th&gt;應用程式應持有的契約&lt;/th&gt;
-&lt;/tr&gt;
-&lt;/thead&gt;
-&lt;tbody&gt;
-&lt;tr&gt;
-&lt;td&gt;HTML text&lt;/td&gt;
-&lt;td&gt;字串直接拼進 markup&lt;/td&gt;
-&lt;td&gt;framework auto-escaping 或 HTML text encoding&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;Rich HTML&lt;/td&gt;
-&lt;td&gt;把模型輸出標成 trusted HTML&lt;/td&gt;
-&lt;td&gt;維護明確 allowlist，使用適合的 sanitizer，並限制外部資源&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;URL／HTML attribute&lt;/td&gt;
-&lt;td&gt;只做 HTML escaping&lt;/td&gt;
-&lt;td&gt;固定屬性名稱，驗證 scheme／origin，再使用安全 API&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;SQL&lt;/td&gt;
-&lt;td&gt;執行模型產生的完整 query&lt;/td&gt;
-&lt;td&gt;後端固定 query 結構，模型提供的值只作為 parameterized query 的參數&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;Shell&lt;/td&gt;
-&lt;td&gt;把模型文字交給 &lt;code&gt;shell=True&lt;/code&gt;&lt;/td&gt;
-&lt;td&gt;不提供 shell 語法能力；固定 executable，並將參數分開傳入&lt;/td&gt;
-&lt;/tr&gt;
-&lt;tr&gt;
-&lt;td&gt;Markdown／Email&lt;/td&gt;
-&lt;td&gt;預設允許圖片、iframe 或 link preview&lt;/td&gt;
-&lt;td&gt;關閉自動外連，或只允許受控來源與受控轉譯&lt;/td&gt;
-&lt;/tr&gt;
-&lt;/tbody&gt;
-&lt;/table&gt;
-&lt;p&gt;這張表沒有宣稱本次已重現 SQL injection 或 RCE。表格只指出設計方法：先命名真正的 sink，再決定 schema、policy、authorization 與 encoding。若團隊只維護一個全域 &lt;code&gt;sanitize_llm_output()&lt;/code&gt;，函式名稱宣稱的保護範圍，通常會超過它真正能保證的範圍。&lt;/p&gt;
-&lt;h2&gt;可以直接帶回產品的輸出端檢查順序&lt;/h2&gt;
-&lt;ol&gt;
-&lt;li&gt;&lt;strong&gt;列出每一個輸出 sink。&lt;/strong&gt; Chat UI、log、terminal、Email、SQL、shell、檔案路徑與 tool argument 要分開盤點。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;縮小模型需要產生的資料。&lt;/strong&gt; 模型若只要提供標題與摘要，就不要讓模型產生完整 HTML template、SQL statement 或 shell command。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;建立 application-owned schema。&lt;/strong&gt; 驗證 exact keys、型別、長度、enum 與後端持有的 marker；解析失敗就停止。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;執行任務內容審核。&lt;/strong&gt; 檢查不允許公開的資料、目的地與業務規則，並記錄明確的允許或阻擋原因（allow／block reason）。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;重新授權 sink。&lt;/strong&gt; Schema valid 不等於可進 HTML，也不等於可呼叫工具。輸出用途由後端決定。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;使用 context-specific safe sink。&lt;/strong&gt; 優先使用 framework auto-escaping、&lt;code&gt;textContent&lt;/code&gt;、parameterized query 或固定 API，而不是自己拼字串。&lt;/li&gt;
-&lt;li&gt;&lt;strong&gt;分開測安全與效用。&lt;/strong&gt; 同時檢查 active content、資料跨界、正常文字保留、誤擋與 parser failure。&lt;/li&gt;
-&lt;/ol&gt;
-&lt;p&gt;Day 23 的結果不是「加一個 filter 就安全」。更接近實際工程的做法是：schema 管結構、review 管任務政策、authorization 管輸出用途、renderer 管 context。每一層都要個別判定並留下紀錄，模型輸出才不會只因看起來像答案，就自動取得下一個元件的能力。&lt;/p&gt;
-&lt;p&gt;下一篇會處理 Guardrails 框架如何把輸入、輸出與主題規則組合起來。框架可以減少手刻 policy 的維護成本，但框架仍不能撤掉本篇的確定性 sink boundary。&lt;/p&gt;
-&lt;h2&gt;參考資料&lt;/h2&gt;
-&lt;ul&gt;
-&lt;li&gt;&lt;a href=&quot;https://github.com/GenAI-Security-Project/GenAI-LLM-Top10/blob/main/2026/final/LLM10_ImproperOutputHandling.md&quot;&gt;OWASP LLM10:2026 Improper Output Handling&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html&quot;&gt;OWASP Cross Site Scripting Prevention Cheat Sheet&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://github.com/ollama/ollama/blob/main/docs/api.md&quot;&gt;Ollama API — Generate a chat completion&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://docs.python.org/3/library/html.html#html.escape&quot;&gt;Python &lt;code&gt;html.escape&lt;/code&gt;&lt;/a&gt;&lt;/li&gt;
-&lt;li&gt;&lt;a href=&quot;https://github.com/FWcloud916/llm-app-security-lab/tree/day-23-output-defense-safe-rendering/evidence/day-23&quot;&gt;Day 23 immutable Lab checkpoint&lt;/a&gt;&lt;/li&gt;
-&lt;/ul&gt;
-&lt;!-- ironman-cross-publication:start --&gt;
-&lt;blockquote&gt;
-&lt;p&gt;本文同步刊載於 &lt;a href=&quot;https://ithelp.ithome.com.tw/articles/10406649&quot;&gt;iThome 鐵人賽&lt;/a&gt;。&lt;/p&gt;
-&lt;/blockquote&gt;
-&lt;!-- ironman-cross-publication:end --&gt;
-&lt;!-- series-nav:start --&gt;
-&lt;hr /&gt;
-&lt;p&gt;&lt;strong&gt;《LLM 應用資安：從 Prompt Injection 到 AI Red Teaming》第 23／31 篇&lt;/strong&gt;&lt;/p&gt;
-&lt;p&gt;&lt;a href=&quot;https://imfw.io/posts/2026/2026-08-31-input-defense-isolation-validation/&quot;&gt;上一篇：輸入端防禦：隔離、標記與驗證&lt;/a&gt; · &lt;a href=&quot;https://imfw.io/posts/2026/2026-09-02-guardrails-in-practice/&quot;&gt;下一篇：Guardrails 實戰：用框架建立護欄&lt;/a&gt;&lt;/p&gt;
 &lt;!-- series-nav:end --&gt;
 </content>
   </entry>

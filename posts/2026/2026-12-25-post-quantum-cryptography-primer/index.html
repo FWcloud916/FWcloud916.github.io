@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  
+  
+  
+  
+  
+  
+  
+  
+  
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#155dfc">
+  <title>後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作 - FW Blog</title>
+  <meta name="description" content="從「先存後解」威脅、NIST 三個正式標準、格密碼的玩具範例，到用 OpenSSL 3.5 實際跑 ML-KEM、ML-DSA 與混合 TLS，一次看懂 PQC 要換掉什麼、代價在哪裡、該從哪裡開始。">
+  <meta name="robots" content="index, follow">
+  
+  
+  <meta name="msvalidate.01" content="543C842E7A8211188B337FE85195010F">
+  
+  <link rel="canonical" href="https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/">
+
+  <!-- Brand icons -->
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+
+  <!-- Social sharing -->
+  <meta property="og:site_name" content="FW Blog">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:title" content="後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作 - FW Blog">
+  <meta property="og:description" content="從「先存後解」威脅、NIST 三個正式標準、格密碼的玩具範例，到用 OpenSSL 3.5 實際跑 ML-KEM、ML-DSA 與混合 TLS，一次看懂 PQC 要換掉什麼、代價在哪裡、該從哪裡開始。">
+  <meta property="og:url" content="https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/">
+  <meta property="og:image" content="https://imfw.io/assets/images/og-default.png">
+  <meta property="og:image:alt" content="後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作 - FW Blog">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-25T00:00:00.000Z">
+  
+  
+  <meta property="article:tag" content="security">
+  
+  <meta property="article:tag" content="cryptography">
+  
+  <meta property="article:tag" content="devops">
+  
+  
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作 - FW Blog">
+  <meta name="twitter:description" content="從「先存後解」威脅、NIST 三個正式標準、格密碼的玩具範例，到用 OpenSSL 3.5 實際跑 ML-KEM、ML-DSA 與混合 TLS，一次看懂 PQC 要換掉什麼、代價在哪裡、該從哪裡開始。">
+  <meta name="twitter:image" content="https://imfw.io/assets/images/og-default.png">
+  <meta name="twitter:image:alt" content="後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作 - FW Blog">
+
+  <!-- Fonts:Huninn(粉圓體),display=swap 讓 CJK 字型載入期間先以系統字型顯示 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" rel="stylesheet">
+
+  <!-- Styles:?v= 版本參數繞過 CDN 4 小時快取（值來自 src/_data/build.mjs） -->
+  <link rel="stylesheet" href="/assets/css/prism-one-dark.css?v=8f20ad61">
+  <link rel="stylesheet" href="/assets/css/styles.css?v=8f20ad61">
+
+  <!-- RSS Feed -->
+  <link rel="alternate" type="application/atom+xml" title="FW Blog" href="https://imfw.io/feed.xml">
+
+  
+  
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    "headline": "後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作",
+    "description": "從「先存後解」威脅、NIST 三個正式標準、格密碼的玩具範例，到用 OpenSSL 3.5 實際跑 ML-KEM、ML-DSA 與混合 TLS，一次看懂 PQC 要換掉什麼、代價在哪裡、該從哪裡開始。",
+    "url": "https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/",
+    "mainEntityOfPage": "https://imfw.io/posts/2026/2026-12-25-post-quantum-cryptography-primer/",
+    "datePublished": "2026-12-25T00:00:00.000Z",
+    "dateModified": "2026-12-25T00:00:00.000Z",
+    "image": "https://imfw.io/assets/images/og-default.png",
+    "keywords": ["security","cryptography","devops"],
+    "inLanguage": "zh-TW",
+    "author": {
+      "@type": "Person",
+      "@id": "https://imfw.io/about/#person",
+      "name": "FW",
+      "url": "https://imfw.io/about/",
+      "sameAs": ["https://github.com/FWcloud916","https://www.linkedin.com/in/imfw0916","https://www.facebook.com/imfw.io","https://www.instagram.com/imfw.io/","https://www.threads.com/@imfw.io"]
+    },
+    "publisher": {
+      "@type": "Person",
+      "name": "FW"
+    }
+  }
+  </script>
+  
+  
+  
+
+  <!-- Google Analytics -->
+  
+  <script async="" src="https://www.googletagmanager.com/gtag/js?id=G-QBS6V0SVT1"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-QBS6V0SVT1');
+  </script>
+  
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <nav class="bg-white shadow-sm mb-8">
+  <div class="max-w-4xl mx-auto px-4 py-4">
+    <div class="flex items-center justify-between">
+      <a href="/" class="text-xl font-bold text-gray-900 hover:text-blue-600 transition">
+        FW Blog
+      </a>
+      <ul class="flex gap-4 sm:gap-6 text-sm sm:text-base">
+        <li>
+          <a href="/" class="text-gray-600 hover:text-gray-900 transition">首頁</a>
+        </li>
+        <li>
+          <a href="/topics/" class="text-gray-600 hover:text-gray-900 transition">花園</a>
+        </li>
+        <li>
+          <a href="/archive/" class="text-gray-600 hover:text-gray-900 transition">文章</a>
+        </li>
+        <li>
+          <a href="/works/" class="text-gray-600 hover:text-gray-900 transition">作品</a>
+        </li>
+        <li>
+          <a href="/about/" class="text-gray-600 hover:text-gray-900 transition">關於</a>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+
+  <main class="max-w-4xl mx-auto px-4 py-8">
+    
+<article>
+  <header class="mb-8">
+    <h1 class="text-4xl font-bold mb-4">後量子密碼學 PQC 入門：從格密碼直覺到 OpenSSL 實作</h1>
+    <div class="flex flex-wrap gap-4 text-sm text-gray-600">
+      <span>作者：<a href="https://imfw.io/about/" rel="author" class="hover:text-blue-600 transition">FW</a></span>
+      <span>發布：<time datetime="2026-12-25T00:00:00.000Z">2026年12月25日</time></span>
+      
+      <span>16 分鐘閱讀</span>
+    </div>
+    
+    <div class="mt-4 flex flex-wrap gap-2">
+      
+        
+      
+        
+        <a href="/tags/security/" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm hover:bg-blue-200 transition">
+          #security
+        </a>
+        
+      
+        
+        <a href="/tags/cryptography/" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm hover:bg-blue-200 transition">
+          #cryptography
+        </a>
+        
+      
+        
+        <a href="/tags/devops/" class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm hover:bg-blue-200 transition">
+          #devops
+        </a>
+        
+      
+    </div>
+    
+    
+    
+  </header>
+
+  <div class="prose prose-lg max-w-none">
+    <p>量子電腦還沒有能力破解 RSA，今天的加密流量卻已經暴露在風險裡。攻擊者可以先把加密封包錄下來，等十年後量子電腦成熟再慢慢解開。</p>
+<p>後量子密碼學（Post-Quantum Cryptography，PQC）要處理的就是這個時間差。PQC 不需要量子電腦，在現有的 CPU 上就能執行，差別在於 PQC 依賴的數學難題，目前沒有已知的量子演算法能有效解開。</p>
+<p>這篇文章會依序講清楚四件事：PQC 換掉的是哪一層密碼學、NIST 已經定案的標準是哪幾個、格密碼為什麼難破，以及怎麼用 OpenSSL 3.5 親手跑一次。</p>
+<h2>PQC 換掉的是公鑰密碼，不是 AES</h2>
+<p>現代加密通訊大致分成兩層。公鑰密碼負責「在不安全的網路上協商出一把共享金鑰」與「證明這份資料是誰簽的」；對稱式密碼（例如 AES）負責用那把共享金鑰加密大量資料。</p>
+<p>量子電腦對這兩層的威脅程度差很多：</p>
+<table>
+<thead>
+<tr>
+<th>密碼類別</th>
+<th>代表演算法</th>
+<th>量子攻擊</th>
+<th>影響</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>公鑰：金鑰交換</td>
+<td>RSA、ECDH、X25519</td>
+<td>Shor 演算法</td>
+<td>可在多項式時間內破解，需要整個換掉</td>
+</tr>
+<tr>
+<td>公鑰：數位簽章</td>
+<td>RSA、ECDSA、Ed25519</td>
+<td>Shor 演算法</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>對稱式加密</td>
+<td>AES-128、AES-256</td>
+<td>Grover 演算法</td>
+<td>只有平方根等級的加速，維持足夠金鑰長度即可</td>
+</tr>
+<tr>
+<td>雜湊</td>
+<td>SHA-256、SHA-3</td>
+<td>Grover 演算法</td>
+<td>同上</td>
+</tr>
+</tbody>
+</table>
+<p>NIST IR 8547 對這點講得很直接：NIST 核准的對稱式密碼標準受已知量子攻擊的影響，遠小於公鑰密碼標準。只要對稱式演算法提供至少 128 位元的古典安全強度，就被認為達到 PQC 安全分類中的 Category 1。</p>
+<p>所以 PQC 遷移的主角是公鑰密碼。TLS 的 AES-GCM、ChaCha20-Poly1305 不需要因為量子電腦而更換，TLS 交握時的金鑰交換與憑證簽章才需要更換。</p>
+<h2>為什麼現在就要處理：先存後解</h2>
+<p>NIST IR 8547 用一個簡單的不等式說明遷移時程。假設：</p>
+<ul>
+<li><strong>X</strong>：資料需要保密的年數。</li>
+<li><strong>Y</strong>：組織完成遷移需要的年數。</li>
+<li><strong>Z</strong>：能破解密碼的量子電腦還要幾年才會出現。</li>
+</ul>
+<p>如果 X + Y 大於 Z，資料就會在保密期限內被解開。一份病歷要保密 20 年、遷移要花 5 年，就算量子電腦還要 15 年才出現，現在開始遷移也已經來不及了。</p>
+<p>這個威脅叫做「harvest now, decrypt later」（先存後解，HNDL）。NIST IR 8547 把 HNDL 列為 PQC 遷移急迫的主要原因之一，並建議優先遷移金鑰交換。</p>
+<p>數位簽章的情況不同。簽章只在驗證當下有意義。就算攻擊者十年後能偽造簽章，也改變不了當時的驗證結果，所以簽章不受 HNDL 影響。NIST IR 8547 仍然認為簽章遷移也很急迫，原因是簽章牽涉憑證、CA、韌體與程式碼簽署，需要協調的單位更多，耗時也更長。</p>
+<h2>NIST 已經定案的標準</h2>
+<p>NIST 在 2024-08-13 發布了前三個正式的 PQC 標準。三個演算法都改了名字，舊名稱仍常出現在論文與舊文件中：</p>
+<table>
+<thead>
+<tr>
+<th>標準</th>
+<th>正式名稱</th>
+<th>原名</th>
+<th>用途</th>
+<th>數學基礎</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FIPS 203</td>
+<td>ML-KEM</td>
+<td>CRYSTALS-Kyber</td>
+<td>金鑰封裝（取代 ECDH）</td>
+<td>模格（Module Lattice）</td>
+</tr>
+<tr>
+<td>FIPS 204</td>
+<td>ML-DSA</td>
+<td>CRYSTALS-Dilithium</td>
+<td>數位簽章（取代 ECDSA、RSA 簽章）</td>
+<td>模格</td>
+</tr>
+<tr>
+<td>FIPS 205</td>
+<td>SLH-DSA</td>
+<td>SPHINCS+</td>
+<td>數位簽章（備援）</td>
+<td>雜湊函式</td>
+</tr>
+</tbody>
+</table>
+<p>還在路上的有兩個：</p>
+<ul>
+<li><strong>FN-DSA（預計為 FIPS 206）</strong>：以 Falcon 為基礎的簽章演算法，簽章比 ML-DSA 小很多。截至 2026-12-11，NIST CSRC 的 PQC 專案頁面仍未列出 FIPS 206 草案。</li>
+<li><strong>HQC</strong>：NIST 在 2025-03-11 宣布選入，定位是 ML-KEM 的備援。HQC 建立在錯誤更正碼上，不是格密碼。萬一格密碼出現突破性攻擊，HQC 仍然有另一套數學假設可以依靠。NIST 當時預估約一年後提出草案、2027 年定稿；截至本文查證日，NIST 的專案新聞頁同樣還沒有出現 HQC 草案。</li>
+</ul>
+<p>NIST IR 8547 也建議了預設參數：ML-KEM 預設使用 <strong>ML-KEM-768</strong>，理由是安全餘裕大、效能代價合理。ML-KEM-768 屬於 Category 3，安全強度與 AES-192 相當。</p>
+<p>SLH-DSA 存在的理由是分散風險。ML-KEM 與 ML-DSA 都建立在格密碼上，如果格密碼被攻破，兩個標準會同時失效。SLH-DSA 只依賴雜湊函式的安全性，假設更保守，代價是簽章更大、簽章速度更慢。</p>
+<h2>格密碼的直覺：在雜訊裡藏祕密</h2>
+<p>ML-KEM 與 ML-DSA 的安全性來自 Learning With Errors（LWE）問題，更精確地說是 LWE 的模格版本。LWE 的核心概念可以用國中數學理解。</p>
+<p>給你一組線性方程式 <code>A·s = b</code>，求出未知向量 <code>s</code>。高斯消去法幾秒就能解。現在在每個方程式的結果上加一點小雜訊 <code>e</code>，變成 <code>A·s + e = b</code>，問題就完全不同了：雜訊讓消去法每做一步就放大一次誤差，維度一高，目前已知的古典與量子演算法都無法有效率地還原 <code>s</code>。</p>
+<p>下面這段 Python 是一個玩具版 LWE 加密，只加密一個位元，參數小到毫無安全性可言。這段程式示範的是：持有私鑰的人能把雜訊濾掉，攻擊者卻做不到。</p>
+<pre class="language-python"><code class="language-python"><span class="token comment"># 玩具版 LWE：只為了看懂原理，參數極小，完全不安全</span>
+<span class="token keyword">import</span> random
+
+q <span class="token operator">=</span> <span class="token number">3329</span>          <span class="token comment"># 與 ML-KEM 相同的模數</span>
+n <span class="token operator">=</span> <span class="token number">8</span>             <span class="token comment"># 祕密向量長度（ML-KEM-768 實際是 3 個 256 係數多項式）</span>
+m <span class="token operator">=</span> <span class="token number">16</span>            <span class="token comment"># 公開樣本數</span>
+
+<span class="token keyword">def</span> <span class="token function">small</span><span class="token punctuation">(</span><span class="token punctuation">)</span><span class="token punctuation">:</span>      <span class="token comment"># 小雜訊：-2..2</span>
+    <span class="token keyword">return</span> random<span class="token punctuation">.</span>randint<span class="token punctuation">(</span><span class="token operator">-</span><span class="token number">2</span><span class="token punctuation">,</span> <span class="token number">2</span><span class="token punctuation">)</span>
+
+<span class="token comment"># 1. 金鑰產生：s 是私鑰；(A, b = A·s + e) 是公鑰</span>
+s <span class="token operator">=</span> <span class="token punctuation">[</span>small<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">for</span> _ <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>n<span class="token punctuation">)</span><span class="token punctuation">]</span>
+A <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">[</span>random<span class="token punctuation">.</span>randrange<span class="token punctuation">(</span>q<span class="token punctuation">)</span> <span class="token keyword">for</span> _ <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>n<span class="token punctuation">)</span><span class="token punctuation">]</span> <span class="token keyword">for</span> _ <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>m<span class="token punctuation">)</span><span class="token punctuation">]</span>
+e <span class="token operator">=</span> <span class="token punctuation">[</span>small<span class="token punctuation">(</span><span class="token punctuation">)</span> <span class="token keyword">for</span> _ <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>m<span class="token punctuation">)</span><span class="token punctuation">]</span>
+b <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token punctuation">(</span><span class="token builtin">sum</span><span class="token punctuation">(</span>A<span class="token punctuation">[</span>i<span class="token punctuation">]</span><span class="token punctuation">[</span>j<span class="token punctuation">]</span> <span class="token operator">*</span> s<span class="token punctuation">[</span>j<span class="token punctuation">]</span> <span class="token keyword">for</span> j <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>n<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token operator">+</span> e<span class="token punctuation">[</span>i<span class="token punctuation">]</span><span class="token punctuation">)</span> <span class="token operator">%</span> q <span class="token keyword">for</span> i <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>m<span class="token punctuation">)</span><span class="token punctuation">]</span>
+
+<span class="token comment"># 2. 加密一個位元：隨機挑一組列相加，再把 bit 放到 q/2 附近</span>
+<span class="token keyword">def</span> <span class="token function">encrypt</span><span class="token punctuation">(</span>bit<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    r <span class="token operator">=</span> <span class="token punctuation">[</span>random<span class="token punctuation">.</span>randint<span class="token punctuation">(</span><span class="token number">0</span><span class="token punctuation">,</span> <span class="token number">1</span><span class="token punctuation">)</span> <span class="token keyword">for</span> _ <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>m<span class="token punctuation">)</span><span class="token punctuation">]</span>
+    u <span class="token operator">=</span> <span class="token punctuation">[</span><span class="token builtin">sum</span><span class="token punctuation">(</span>r<span class="token punctuation">[</span>i<span class="token punctuation">]</span> <span class="token operator">*</span> A<span class="token punctuation">[</span>i<span class="token punctuation">]</span><span class="token punctuation">[</span>j<span class="token punctuation">]</span> <span class="token keyword">for</span> i <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>m<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token operator">%</span> q <span class="token keyword">for</span> j <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>n<span class="token punctuation">)</span><span class="token punctuation">]</span>
+    v <span class="token operator">=</span> <span class="token punctuation">(</span><span class="token builtin">sum</span><span class="token punctuation">(</span>r<span class="token punctuation">[</span>i<span class="token punctuation">]</span> <span class="token operator">*</span> b<span class="token punctuation">[</span>i<span class="token punctuation">]</span> <span class="token keyword">for</span> i <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>m<span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token operator">+</span> bit <span class="token operator">*</span> <span class="token punctuation">(</span>q <span class="token operator">//</span> <span class="token number">2</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token operator">%</span> q
+    <span class="token keyword">return</span> u<span class="token punctuation">,</span> v
+
+<span class="token comment"># 3. 解密：v - u·s 只剩「雜訊 + bit·q/2」，看它比較靠近 0 還是 q/2</span>
+<span class="token keyword">def</span> <span class="token function">decrypt</span><span class="token punctuation">(</span>u<span class="token punctuation">,</span> v<span class="token punctuation">)</span><span class="token punctuation">:</span>
+    d <span class="token operator">=</span> <span class="token punctuation">(</span>v <span class="token operator">-</span> <span class="token builtin">sum</span><span class="token punctuation">(</span>u<span class="token punctuation">[</span>j<span class="token punctuation">]</span> <span class="token operator">*</span> s<span class="token punctuation">[</span>j<span class="token punctuation">]</span> <span class="token keyword">for</span> j <span class="token keyword">in</span> <span class="token builtin">range</span><span class="token punctuation">(</span>n<span class="token punctuation">)</span><span class="token punctuation">)</span><span class="token punctuation">)</span> <span class="token operator">%</span> q
+    <span class="token keyword">return</span> <span class="token number">1</span> <span class="token keyword">if</span> q <span class="token operator">//</span> <span class="token number">4</span> <span class="token operator">&lt;</span> d <span class="token operator">&lt;</span> <span class="token number">3</span> <span class="token operator">*</span> q <span class="token operator">//</span> <span class="token number">4</span> <span class="token keyword">else</span> <span class="token number">0</span>
+
+<span class="token keyword">for</span> bit <span class="token keyword">in</span> <span class="token punctuation">[</span><span class="token number">0</span><span class="token punctuation">,</span> <span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">1</span><span class="token punctuation">,</span> <span class="token number">0</span><span class="token punctuation">]</span><span class="token punctuation">:</span>
+    u<span class="token punctuation">,</span> v <span class="token operator">=</span> encrypt<span class="token punctuation">(</span>bit<span class="token punctuation">)</span>
+    <span class="token keyword">print</span><span class="token punctuation">(</span>bit<span class="token punctuation">,</span> <span class="token string">"->"</span><span class="token punctuation">,</span> decrypt<span class="token punctuation">(</span>u<span class="token punctuation">,</span> v<span class="token punctuation">)</span><span class="token punctuation">)</span></code></pre>
+<p>執行結果：</p>
+<pre class="language-text"><code class="language-text">0 -> 0
+1 -> 1
+1 -> 1
+0 -> 0</code></pre>
+<p>解密能成功的關鍵在第 3 步。展開 <code>v - u·s</code> 之後，<code>A·s</code> 的部分會互相抵銷，只剩下 <code>r·e + bit·(q/2)</code>。<code>r·e</code> 是一堆小雜訊的和，在這組參數下最多只有 32，遠小於判斷門檻 <code>q/4</code>（約 832）。所以持有 <code>s</code> 的人只要看結果靠近 0 還是靠近 1664，就能讀出位元。</p>
+<p>攻擊者手上只有 <code>A</code>、<code>b</code>、<code>u</code>、<code>v</code>。要解開位元，攻擊者必須從 <code>A·s + e = b</code> 還原 <code>s</code>，或至少能把 <code>(A, b)</code> 和隨機數區分開來，而這正是 LWE 難題本身。</p>
+<p>真正的 ML-KEM 和這個玩具版本主要有三個差異：</p>
+<ol>
+<li><strong>用多項式取代整數</strong>：ML-KEM 把向量與矩陣的每個元素換成有 256 個係數的多項式，ML-KEM-768 的祕密向量就是 3 個這樣的多項式。由多項式組成的向量在數學上稱為「模」，所以叫「模格」。改用多項式之後，金鑰小很多，運算也能用 NTT（數論轉換）加速。</li>
+<li><strong>一次封裝 32 位元組</strong>：ML-KEM 不是加密單一位元，而是一次傳遞一把 256 位元的共享金鑰。</li>
+<li><strong>Fujisaki-Okamoto 轉換</strong>：ML-KEM 解封裝時會重新加密一次並比對結果，用來抵抗主動竄改密文的攻擊。玩具版完全沒有這層保護。</li>
+</ol>
+<h2>範例一：用 OpenSSL 3.5 跑一次 ML-KEM</h2>
+<p>OpenSSL 3.5.0 在 2025-04-08 發布，加入了 ML-KEM、ML-DSA 與 SLH-DSA。OpenSSL 3.5 也是長期支援（LTS）版本，支援期限到 2030-04-08。只要 <code>openssl version</code> 顯示 3.5 以上，下面的指令都能直接執行。</p>
+<p>先看懂 KEM（Key Encapsulation Mechanism，金鑰封裝機制）和傳統 Diffie-Hellman 的差別。Diffie-Hellman 是雙方各自出一半材料、合成同一把金鑰；KEM 則是單向的：</p>
+<ol>
+<li>Alice 產生金鑰對，把公鑰交給 Bob。</li>
+<li>Bob 用 Alice 的公鑰「封裝」：產生一把隨機共享金鑰，以及一份只有 Alice 能打開的密文。</li>
+<li>Bob 把密文傳給 Alice，Alice 用私鑰「解封裝」，取得同一把共享金鑰。</li>
+</ol>
+<p>用 OpenSSL 走一次：</p>
+<pre class="language-bash"><code class="language-bash"><span class="token comment"># Alice：產生 ML-KEM-768 金鑰對，匯出公鑰</span>
+openssl genpkey <span class="token parameter variable">-algorithm</span> ML-KEM-768 <span class="token parameter variable">-out</span> alice.key
+openssl pkey <span class="token parameter variable">-in</span> alice.key <span class="token parameter variable">-pubout</span> <span class="token parameter variable">-out</span> alice.pub
+
+<span class="token comment"># Bob：用 Alice 的公鑰封裝，得到密文 ct.bin 與共享金鑰 bob_ss.bin</span>
+openssl pkeyutl <span class="token parameter variable">-encap</span> <span class="token parameter variable">-inkey</span> alice.pub <span class="token parameter variable">-pubin</span> <span class="token parameter variable">-out</span> ct.bin <span class="token parameter variable">-secret</span> bob_ss.bin
+
+<span class="token comment"># Alice：用私鑰解封裝密文，得到自己的共享金鑰 alice_ss.bin</span>
+openssl pkeyutl <span class="token parameter variable">-decap</span> <span class="token parameter variable">-inkey</span> alice.key <span class="token parameter variable">-in</span> ct.bin <span class="token parameter variable">-secret</span> alice_ss.bin
+
+<span class="token comment"># 檢查檔案大小，並比對兩邊的共享金鑰</span>
+<span class="token function">wc</span> <span class="token parameter variable">-c</span> alice_ss.bin bob_ss.bin ct.bin
+<span class="token function">cmp</span> bob_ss.bin alice_ss.bin <span class="token operator">&amp;&amp;</span> <span class="token builtin class-name">echo</span> SAME</code></pre>
+<p>實際輸出：</p>
+<pre class="language-text"><code class="language-text">      32 alice_ss.bin
+      32 bob_ss.bin
+    1088 ct.bin
+    1152 total
+SAME</code></pre>
+<p>兩邊各得到一把 32 位元組的共享金鑰，內容完全相同，而網路上只傳過公鑰與 1,088 位元組的密文。在 TLS 中，這把共享金鑰接著會進入金鑰衍生流程，產生 AES-GCM 等對稱式加密使用的工作金鑰。</p>
+<h2>範例二：ML-DSA 簽章與驗證</h2>
+<p>簽章流程和傳統演算法幾乎一樣。ML-DSA 直接對原始訊息簽章，雜湊由演算法內部處理，所以不需要另外指定 <code>-digest</code>。下面的指令加上 <code>-rawin</code>，只是明確表示輸入是原始訊息；在 OpenSSL 3.5 拿掉 <code>-rawin</code>，結果也相同：</p>
+<pre class="language-bash"><code class="language-bash"><span class="token comment"># 產生 ML-DSA-65 簽章金鑰</span>
+openssl genpkey <span class="token parameter variable">-algorithm</span> ML-DSA-65 <span class="token parameter variable">-out</span> sign.key
+openssl pkey <span class="token parameter variable">-in</span> sign.key <span class="token parameter variable">-pubout</span> <span class="token parameter variable">-out</span> sign.pub
+
+<span class="token comment"># 對發布說明簽章</span>
+<span class="token builtin class-name">echo</span> <span class="token string">"release v1.2.3"</span> <span class="token operator">></span> msg.txt
+openssl pkeyutl <span class="token parameter variable">-sign</span> <span class="token parameter variable">-inkey</span> sign.key <span class="token parameter variable">-in</span> msg.txt <span class="token parameter variable">-rawin</span> <span class="token parameter variable">-out</span> msg.sig
+
+<span class="token comment"># 驗證原始訊息</span>
+openssl pkeyutl <span class="token parameter variable">-verify</span> <span class="token parameter variable">-pubin</span> <span class="token parameter variable">-inkey</span> sign.pub <span class="token parameter variable">-in</span> msg.txt <span class="token parameter variable">-rawin</span> <span class="token parameter variable">-sigfile</span> msg.sig
+
+<span class="token comment"># 拿同一份簽章去驗證被改過的訊息</span>
+<span class="token builtin class-name">echo</span> <span class="token string">"release v1.2.4"</span> <span class="token operator">></span> bad.txt
+openssl pkeyutl <span class="token parameter variable">-verify</span> <span class="token parameter variable">-pubin</span> <span class="token parameter variable">-inkey</span> sign.pub <span class="token parameter variable">-in</span> bad.txt <span class="token parameter variable">-rawin</span> <span class="token parameter variable">-sigfile</span> msg.sig</code></pre>
+<p>第一次驗證輸出 <code>Signature Verified Successfully</code>，第二次輸出 <code>Signature Verification Failure</code>。版本號碼只改一個字元，簽章就失效，這部分的行為和 Ed25519 完全一樣。</p>
+<p>不一樣的是大小。這份 ML-DSA-65 簽章是 3,309 位元組，同一則訊息的 Ed25519 簽章只有 64 位元組。</p>
+<h2>代價：每個欄位都變大了</h2>
+<p>PQC 的運算速度大致可以接受，真正的成本是位元組。以下是在 OpenSSL 3.5.9 實測或依標準參數得到的大小：</p>
+<table>
+<thead>
+<tr>
+<th>用途</th>
+<th>傳統演算法</th>
+<th style="text-align:right">大小</th>
+<th>PQC 演算法</th>
+<th style="text-align:right">大小</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>金鑰交換公鑰</td>
+<td>X25519</td>
+<td style="text-align:right">32 B</td>
+<td>ML-KEM-768</td>
+<td style="text-align:right">1,184 B</td>
+</tr>
+<tr>
+<td>金鑰交換密文／回應</td>
+<td>X25519</td>
+<td style="text-align:right">32 B</td>
+<td>ML-KEM-768</td>
+<td style="text-align:right">1,088 B</td>
+</tr>
+<tr>
+<td>簽章公鑰</td>
+<td>Ed25519</td>
+<td style="text-align:right">32 B</td>
+<td>ML-DSA-65</td>
+<td style="text-align:right">1,952 B</td>
+</tr>
+<tr>
+<td>簽章</td>
+<td>Ed25519</td>
+<td style="text-align:right">64 B</td>
+<td>ML-DSA-65</td>
+<td style="text-align:right">3,309 B</td>
+</tr>
+<tr>
+<td>簽章</td>
+<td>—</td>
+<td style="text-align:right">—</td>
+<td>SLH-DSA-SHA2-128s</td>
+<td style="text-align:right">7,856 B</td>
+</tr>
+<tr>
+<td>簽章</td>
+<td>—</td>
+<td style="text-align:right">—</td>
+<td>SLH-DSA-SHA2-128f</td>
+<td style="text-align:right">17,088 B</td>
+</tr>
+</tbody>
+</table>
+<p>SLH-DSA 的 <code>s</code> 與 <code>f</code> 是兩種取捨：<code>s</code>（small）簽章較小但簽得慢，<code>f</code>（fast）簽得快但簽章大一倍以上。在測試機器上，SLH-DSA-SHA2-128s 簽一則短訊息約需 0.28 秒，128f 約 0.02 秒。這個速度不適合 TLS 交握，但用在韌體簽章或長期保存的根憑證仍然可行。</p>
+<p>這些數字會在三個地方造成實際影響：</p>
+<ul>
+<li><strong>TLS ClientHello 變大</strong>：混合金鑰交換 X25519MLKEM768 的用戶端 key share 是 1,184 + 32 = 1,216 位元組，加上其他擴充欄位，ClientHello 很容易超過一個 1,500 位元組 MTU 的封包，必須拆成兩個 TCP 區段。如果老舊的中介裝置或防火牆預期 ClientHello 只佔一個封包，就可能在這裡出問題，上線前值得實測。</li>
+<li><strong>憑證鏈變大</strong>：一條憑證鏈有多張憑證，每張都帶公鑰與簽章。全部換成 ML-DSA 之後，交握時傳輸的位元組會明顯增加，這也是 FN-DSA 受到期待的原因。</li>
+<li><strong>儲存與嵌入式裝置</strong>：資料庫欄位長度、HSM 與智慧卡的記憶體、封包格式的長度欄位，都可能寫死了舊演算法的大小。</li>
+</ul>
+<h2>範例三：確認 TLS 是否已經使用混合金鑰交換</h2>
+<p>目前網路上部署範圍很廣的 PQC，是 TLS 1.3 的 <strong>X25519MLKEM768</strong>。名稱已經說明了內容：同時做一次 X25519 與一次 ML-KEM-768，把兩把共享金鑰串在一起再衍生工作金鑰。</p>
+<p>OpenSSL 3.5 的預設 key share 已經會送出 X25519MLKEM768，所以用 <code>s_client</code> 連線就能看到協商結果：</p>
+<pre class="language-bash"><code class="language-bash"><span class="token builtin class-name">echo</span> <span class="token operator">|</span> openssl s_client <span class="token parameter variable">-connect</span> cloudflare.com:443 <span class="token parameter variable">-servername</span> cloudflare.com <span class="token operator"><span class="token file-descriptor important">2</span>></span>/dev/null <span class="token punctuation">\</span>
+  <span class="token operator">|</span> <span class="token function">grep</span> <span class="token parameter variable">-E</span> <span class="token string">"Protocol|Negotiated TLS1.3 group"</span></code></pre>
+<pre class="language-text"><code class="language-text">Negotiated TLS1.3 group: X25519MLKEM768
+Protocol: TLSv1.3</code></pre>
+<p>把 <code>cloudflare.com</code> 換成自己的網域，就能檢查自家伺服器。如果只看到 <code>X25519</code> 或 <code>secp256r1</code>，代表伺服器端的 TLS 函式庫或設定還沒有啟用 PQC 群組。想強制測試，可以限定 TLS 1.3，並且只送出 PQC 群組：</p>
+<pre class="language-bash"><code class="language-bash">openssl s_client <span class="token parameter variable">-connect</span> example.com:443 <span class="token parameter variable">-tls1_3</span> <span class="token parameter variable">-groups</span> X25519MLKEM768</code></pre>
+<p>伺服器不支援時，交握會直接失敗，比看預設協商結果更明確。一定要加 <code>-tls1_3</code>：少了這個參數，只支援 TLS 1.2 的伺服器可能改用 DHE 完成交握，看起來像測試通過。</p>
+<h3>為什麼要混合，而不是直接換成 ML-KEM</h3>
+<p>ML-KEM 是新演算法，部署時間還短。混合模式的目的是避險：只要 X25519 與 ML-KEM 其中一個沒被攻破，衍生出的金鑰就仍然安全。X25519 經過多年檢驗，能擋住今天的古典攻擊；ML-KEM 能擋住未來的量子攻擊。兩者疊加之後，就算 ML-KEM 日後被發現有弱點，至少還有 X25519 撐住。</p>
+<p>NIST IR 8547 第 3.2 節與第 4.1.2 節也替這種做法開了門：只要組合式金鑰交換的其中一個輸入來自 NIST 核准的方案（例如 ML-KEM），即使另一個輸入是不被核准的演算法，整體仍可以通過 FIPS 140 驗證。NIST 同時提醒，混合方案會增加實作複雜度，通常被視為過渡措施。</p>
+<h2>NIST 的時間表：2030 棄用、2035 停用</h2>
+<p>NIST 在 2026-10-27 發布了 IR 8547 正式版，列出現有量子脆弱演算法的退場時程：</p>
+<table>
+<thead>
+<tr>
+<th>演算法</th>
+<th>用途</th>
+<th>2030 年之後</th>
+<th>2035 年之後</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RSA</td>
+<td>簽章、金鑰交換</td>
+<td>棄用（deprecated）</td>
+<td>停用（disallowed）</td>
+</tr>
+<tr>
+<td>ECDSA、EdDSA</td>
+<td>簽章</td>
+<td>棄用</td>
+<td>停用</td>
+</tr>
+<tr>
+<td>ECDH、DH、MQV</td>
+<td>金鑰交換</td>
+<td>棄用</td>
+<td>停用</td>
+</tr>
+</tbody>
+</table>
+<p>「棄用」代表仍可使用但需承擔風險，「停用」代表不得在 NIST 標準與指引下使用。正式版把所有安全強度的量子脆弱公鑰演算法都放進同一個時程，不再像草案那樣區分 112 位元與 128 位元。</p>
+<p>IR 8547 也明確表示，2030–2035 這段緩衝期是保留給低風險系統，以及受限於舊架構的應用。美國聯邦的高價值資產與高衝擊系統另有更早的期限：金鑰交換須在 2030-12-31 前、數位簽章須在 2031-12-31 前改用 PQC。</p>
+<p>即使你的系統不受美國聯邦規範約束，這張時程表仍然重要。FIPS 140 驗證、雲端服務商、硬體廠商與合規框架通常會跟著 NIST 的時程走，供應鏈遲早會把壓力傳到你身上。</p>
+<h2>遷移從哪裡開始</h2>
+<p>PQC 遷移最常見的錯誤，是一開始就想替換所有演算法。比較務實的順序如下：</p>
+<ol>
+<li><strong>盤點密碼學使用位置</strong>：列出所有 TLS 端點、VPN、SSH、程式碼簽署、資料庫加密、JWT、HSM 與第三方 SDK。找不到的地方就無法遷移。</li>
+<li><strong>優先處理金鑰交換</strong>：金鑰交換受 HNDL 威脅，而且混合 TLS 已經有成熟實作。升級到 OpenSSL 3.5 以上，或確認 CDN 與負載平衡器支援 X25519MLKEM768，通常是投資報酬率最高的第一步。</li>
+<li><strong>檢查中介裝置</strong>：在測試環境用 <code>s_client -tls1_3 -groups X25519MLKEM768</code> 實際走過防火牆、WAF 與代理伺服器，確認變大的 ClientHello 不會被截斷或丟棄。</li>
+<li><strong>規劃簽章遷移</strong>：憑證、程式碼簽署與韌體簽章牽涉 CA 與用戶端支援，時程最長。先找出驗證端是否支援 ML-DSA，再決定要用雙簽章還是直接切換。</li>
+<li><strong>建立密碼敏捷性</strong>：把演算法名稱、金鑰長度與憑證格式放進設定，而不是寫死在程式裡。PQC 標準仍在演進，FN-DSA 與 HQC 還沒定稿，下一次更換不會太遠。</li>
+</ol>
+<p>有兩件事不用急著做：不需要把 AES-256 換成別的演算法，也不需要自己實作 ML-KEM。PQC 演算法對時序攻擊相當敏感，請使用 OpenSSL 這類經過廣泛審查與持續維護的函式庫。</p>
+<h2>第一步：先看自家網站協商了什麼</h2>
+<p>PQC 不是遙遠的未來技術。ML-KEM、ML-DSA 與 SLH-DSA 都是正式標準，OpenSSL 3.5 內建了這三個演算法，連到 Cloudflare 的 TLS 交握也預設協商混合金鑰交換。</p>
+<p>真正的工作不在演算法，而在盤點與相容性：哪些系統還在用 RSA、哪些裝置撐不住變大的封包、哪些簽章鏈需要多年協調。今天先用一行 <code>openssl s_client</code> 檢查自家網站協商的是哪個群組，答案就是第一份待辦清單。</p>
+<h2>參考資料</h2>
+<ul>
+<li>NIST，〈NIST Releases First 3 Finalized Post-Quantum Encryption Standards〉，2024-08-13：<a href="https://www.nist.gov/news-events/news/2024/08/nist-releases-first-3-finalized-post-quantum-encryption-standards">https://www.nist.gov/news-events/news/2024/08/nist-releases-first-3-finalized-post-quantum-encryption-standards</a></li>
+<li>NIST，FIPS 203：Module-Lattice-Based Key-Encapsulation Mechanism Standard：<a href="https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf">https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf</a></li>
+<li>NIST，〈NIST Selects HQC as Fifth Algorithm for Post-Quantum Encryption〉，2025-03-11：<a href="https://www.nist.gov/news-events/news/2025/03/nist-selects-hqc-fifth-algorithm-post-quantum-encryption">https://www.nist.gov/news-events/news/2025/03/nist-selects-hqc-fifth-algorithm-post-quantum-encryption</a></li>
+<li>NIST，IR 8547 <em>Transition to Post-Quantum Cryptography Standards</em>（Final，2026-10-27）：<a href="https://csrc.nist.gov/pubs/ir/8547/final">https://csrc.nist.gov/pubs/ir/8547/final</a></li>
+<li>NIST，〈NIST Report Provides Guidelines for Transition to Post-Quantum Cryptography Standards〉，2026-10-27：<a href="https://www.nist.gov/news-events/news/2026/10/nist-report-provides-guidelines-transition-post-quantum-cryptography">https://www.nist.gov/news-events/news/2026/10/nist-report-provides-guidelines-transition-post-quantum-cryptography</a></li>
+<li>NIST CSRC，Post-Quantum Cryptography 專案新聞（2026-12-10 更新）：<a href="https://csrc.nist.gov/projects/post-quantum-cryptography/news">https://csrc.nist.gov/projects/post-quantum-cryptography/news</a></li>
+<li>OpenSSL，OpenSSL 3.5 Release Notes：<a href="https://openssl-library.org/news/openssl-3.5-notes/">https://openssl-library.org/news/openssl-3.5-notes/</a></li>
+<li>OpenSSL，Release Strategy（LTS 支援期限）：<a href="https://openssl-library.org/policies/releasestrat/">https://openssl-library.org/policies/releasestrat/</a></li>
+</ul>
+
+  </div>
+</article>
+
+
+
+
+
+
+
+<script type="module" src="/assets/js/article-lottie.js?v=8f20ad61"></script>
+
+  </main>
+
+  <footer class="max-w-4xl mx-auto px-4 py-8 mt-12 border-t border-gray-200">
+    <div class="mb-4">
+      
+<ul class="flex flex-wrap items-center justify-center gap-3">
+
+
+  <li>
+    <a href="https://github.com/FWcloud916" rel="me noopener" target="_blank" aria-label="FW 的 GitHub" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.linkedin.com/in/imfw0916" rel="me noopener" target="_blank" aria-label="FW 的 LinkedIn" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.facebook.com/imfw.io" rel="me noopener" target="_blank" aria-label="FW 的 Facebook" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.instagram.com/imfw.io/" rel="me noopener" target="_blank" aria-label="FW 的 Instagram" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M12 0C8.74 0 8.333.015 7.053.072 5.775.132 4.905.333 4.14.63c-.789.306-1.459.717-2.126 1.384S.935 3.35.63 4.14C.333 4.905.131 5.775.072 7.053.012 8.333 0 8.74 0 12s.015 3.667.072 4.947c.06 1.277.261 2.148.558 2.913.306.788.717 1.459 1.384 2.126.667.666 1.336 1.079 2.126 1.384.766.296 1.636.499 2.913.558C8.333 23.988 8.74 24 12 24s3.667-.015 4.947-.072c1.277-.06 2.148-.262 2.913-.558.788-.306 1.459-.718 2.126-1.384.666-.667 1.079-1.335 1.384-2.126.296-.765.499-1.636.558-2.913.06-1.28.072-1.687.072-4.947s-.015-3.667-.072-4.947c-.06-1.277-.262-2.149-.558-2.913-.306-.789-.718-1.459-1.384-2.126C21.319 1.347 20.651.935 19.86.63c-.765-.297-1.636-.499-2.913-.558C15.667.012 15.26 0 12 0zm0 2.16c3.203 0 3.585.016 4.85.071 1.17.055 1.805.249 2.227.415.562.217.96.477 1.382.896.419.42.679.819.896 1.381.164.422.36 1.057.413 2.227.057 1.266.07 1.646.07 4.85s-.015 3.585-.074 4.85c-.061 1.17-.256 1.805-.421 2.227-.224.562-.479.96-.899 1.382-.419.419-.824.679-1.38.896-.42.164-1.065.36-2.235.413-1.274.057-1.649.07-4.859.07-3.211 0-3.586-.015-4.859-.074-1.171-.061-1.816-.256-2.236-.421-.569-.224-.96-.479-1.379-.899-.421-.419-.69-.824-.9-1.38-.165-.42-.359-1.065-.42-2.235-.045-1.26-.061-1.649-.061-4.844 0-3.196.016-3.586.061-4.861.061-1.17.255-1.814.42-2.234.21-.57.479-.96.9-1.381.419-.419.81-.689 1.379-.898.42-.166 1.051-.361 2.221-.421 1.275-.045 1.65-.06 4.859-.06l.045.03zm0 3.678a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm7.846-10.405a1.441 1.441 0 01-2.88 0 1.44 1.44 0 012.88 0z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+
+  <li>
+    <a href="https://www.threads.com/@imfw.io" rel="me noopener" target="_blank" aria-label="FW 的 Threads" class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-gray-100 text-gray-600 hover:bg-blue-600 hover:text-white focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 transition">
+      <svg viewBox="0 0 24 24" class="w-5 h-5" fill="currentColor" aria-hidden="true">
+        <path d="M12.186 24h-.007c-3.581-.024-6.334-1.205-8.184-3.509C2.35 18.44 1.5 15.586 1.472 12.01v-.017c.03-3.579.879-6.43 2.525-8.482C5.845 1.205 8.6.024 12.18 0h.014c2.746.02 5.043.725 6.826 2.098 1.677 1.291 2.858 3.13 3.509 5.467l-2.04.569c-1.104-3.96-3.898-5.984-8.304-6.015-2.91.022-5.11.936-6.54 2.717C4.307 6.504 3.616 8.914 3.589 12c.027 3.086.718 5.496 2.057 7.164 1.43 1.783 3.631 2.698 6.54 2.717 2.623-.02 4.358-.631 5.8-2.045 1.647-1.613 1.618-3.593 1.09-4.798-.31-.71-.873-1.3-1.634-1.75-.192 1.352-.622 2.446-1.284 3.272-.886 1.102-2.14 1.704-3.73 1.79-1.202.065-2.361-.218-3.259-.801-1.063-.689-1.685-1.74-1.752-2.964-.065-1.19.408-2.285 1.33-3.082.88-.76 2.119-1.207 3.583-1.291a13.853 13.853 0 013.02.142c-.126-.742-.375-1.332-.75-1.757-.513-.586-1.308-.883-2.359-.89h-.029c-.844 0-1.992.232-2.721 1.32L7.734 7.847c.98-1.454 2.568-2.256 4.478-2.256h.044c3.194.02 5.097 1.975 5.287 5.388.108.046.216.094.321.142 1.49.7 2.58 1.761 3.154 3.07.797 1.82.871 4.79-1.548 7.158-1.85 1.81-4.094 2.628-7.277 2.65Zm1.003-11.69c-.242 0-.487.007-.739.021-1.836.103-2.98.946-2.916 2.143.067 1.256 1.452 1.839 2.784 1.767 1.224-.065 2.818-.543 3.086-3.71a10.5 10.5 0 00-2.215-.221Z"></path>
+      </svg>
+    </a>
+  </li>
+
+
+</ul>
+
+    </div>
+    <p class="text-center text-gray-600 text-sm">
+      &copy; 2026 FW. All rights reserved.
+    </p>
+  </footer>
+</body>
+</html>
